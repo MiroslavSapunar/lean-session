@@ -12,7 +12,7 @@ Claude Code plugin for token-frugal sessions.
 ## Install on a machine (macOS, Ubuntu, WSL — needs `python3`)
 
 ```sh
-claude plugin marketplace add <github-user>/lean-session
+claude plugin marketplace add MiroslavSapunar/lean-session
 claude plugin install lean-session@lean-session --scope user
 ```
 Then in a session: `/lean-session:setup` (installs the status line; once per machine).
