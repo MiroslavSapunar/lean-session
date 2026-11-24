@@ -1,6 +1,6 @@
 {
   "name": "lean-session",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Token-frugal sessions: cold-cache guard, one goal per session with rolling handoff, usage gauge.",
   "author": { "name": "Miroslav Sapunar" },
   "userConfig": {
