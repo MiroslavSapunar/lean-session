@@ -1,0 +1,20 @@
+{
+  "name": "lean-session",
+  "version": "0.1.0",
+  "description": "Token-frugal sessions: cold-cache guard, one goal per session with rolling handoff, usage gauge.",
+  "author": { "name": "Miroslav Sapunar" },
+  "userConfig": {
+    "drift_every_n": {
+      "type": "number",
+      "title": "Drift check interval",
+      "description": "Check every Nth prompt against the session goal with Haiku. 0 disables.",
+      "default": 5
+    },
+    "handoff_max_age_days": {
+      "type": "number",
+      "title": "Handoff max age (days)",
+      "description": "Inject the previous session's handoff at startup only if newer than this.",
+      "default": 7
+    }
+  }
+}

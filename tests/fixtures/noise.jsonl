@@ -1,0 +1,8 @@
+{"type":"user","timestamp":"2025-01-03T00:00:00Z","isMeta":true,"message":{"content":"Meta prompt must be ignored"}}
+{"type":"user","timestamp":"2025-01-03T00:00:01Z","isSidechain":true,"message":{"content":"Subagent prompt must be ignored"}}
+{"type":"user","timestamp":"2025-01-03T00:00:02Z","message":{"content":[{"type":"tool_result","tool_use_id":"x","content":"Synthetic output"}]}}
+{"type":"user","timestamp":"2025-01-03T00:00:03Z","message":{"content":"<system-reminder>Ignore this injected reminder</system-reminder>"}}
+{"type":"user","timestamp":"2025-01-03T00:00:04Z","message":{"content":"<command-name>fake-command</command-name>\nKeep this invented human request"}}
+this is deliberately malformed json
+{"type":"assistant","timestamp":"2025-01-03T00:00:05Z","isMeta":true,"message":{"content":"Ignored assistant text"}}
+{"type":"assistant","timestamp":"2025-01-03T00:00:06Z","message":{"content":[{"type":"text","text":"Visible invented assistant text"}]}}

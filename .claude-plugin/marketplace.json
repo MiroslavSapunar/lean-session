@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "lean-session",
+  "description": "Personal marketplace for the lean-session plugin.",
+  "owner": { "name": "Miroslav Sapunar" },
+  "plugins": [
+    {
+      "name": "lean-session",
+      "description": "Token-frugal sessions: cold-cache guard, goal + handoff, usage gauge.",
+      "source": "./",
+      "category": "productivity"
+    }
+  ]
+}

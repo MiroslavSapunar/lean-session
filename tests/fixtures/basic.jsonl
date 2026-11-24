@@ -1,0 +1,5 @@
+{"type":"user","timestamp":"2025-01-02T03:04:05Z","message":{"content":"First invented request"}}
+{"type":"assistant","timestamp":"2025-01-02T03:04:06Z","message":{"content":[{"type":"text","text":"I will make the synthetic change."},{"type":"tool_use","name":"Edit","input":{"file_path":"src/alpha.py","old_string":"a","new_string":"b"}}]}}
+{"type":"assistant","timestamp":"2025-01-02T03:04:07Z","message":{"content":[{"type":"tool_use","name":"Write","input":{"file_path":"README.synthetic.md","content":"invented"}},{"type":"tool_use","name":"Edit","input":{"file_path":"src/alpha.py"}},{"type":"tool_use","name":"NotebookEdit","input":{"notebook_path":"notes/demo.ipynb"}},{"type":"tool_use","name":"TodoWrite","input":{"todos":[{"content":"Finish invented parser","status":"in_progress"},{"content":"Completed invented task","status":"completed"},{"content":"Check invented tests","status":"pending"}]}}]}}
+{"type":"user","timestamp":"2025-01-02T03:04:08Z","message":{"content":[{"type":"text","text":"Second invented request"}]}}
+{"type":"assistant","timestamp":"2025-01-02T03:04:09Z","message":{"content":[{"type":"text","text":"Synthetic final assistant answer."}]}}

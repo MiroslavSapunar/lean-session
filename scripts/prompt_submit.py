@@ -1,0 +1,115 @@
+"""UserPromptSubmit: (d) cold-cache guard, then (e) goal capture + drift check.
+
+One entry point so the order is fixed: a blocked prompt never counts toward the goal.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import common  # noqa: E402
+import handoff  # noqa: E402
+
+CONTINUE_WORDS = {"continue", "go", "go on", "next", "yes", "ok", "proceed", "resume", "seguir", "sigue", "dale"}
+
+DRIFT_PROMPT = """Session goal: {goal}
+New request: {prompt}
+
+Is the new request part of, or a direct step toward, the session goal?
+Answer exactly one line: "IN" or "OUT: <reason in under 12 words>"."""
+
+
+def cold_guard(data, sid, sess):
+    if sess.get("override"):
+        return False
+    cs = common.cache_state(sid, sess)
+    if not cs.get("cold"):
+        return False
+    cwd = data.get("cwd")
+    path = handoff.write(sid, data.get("transcript_path"), cwd, sess=sess)
+    subprocess.Popen(
+        [sys.executable, str(Path(__file__).parent / "handoff.py"), "--summarize", sid,
+         data.get("transcript_path") or "", cwd or ""],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    sess["override"] = True
+    common.save_session(sid, sess)
+    mins = int(cs.get("expired_for", 0) // 60)
+    cost = ""
+    if cs.get("tokens"):
+        cost = " Rebuilding costs ~{:,} tokens".format(int(cs["tokens"]))
+        if cs.get("usd") is not None:
+            cost += " (≈${:.2f})".format(cs["usd"])
+        cost += "."
+    sys.stderr.write(
+        "lean-session: prompt cache expired {}m ago.{}\n"
+        "Handoff written: {}\n"
+        "→ /clear to start fresh (the handoff is loaded automatically), "
+        "or press ↑ and resend to continue this session anyway.\n".format(mins, cost, path)
+    )
+    return True
+
+
+def goal_step(data, sid, sess):
+    prompt = (data.get("prompt") or "").strip()
+    if not prompt or prompt.startswith("/"):
+        return None
+    out = {}
+    if not sess.get("goal"):
+        first = prompt.splitlines()[0][:200]
+        inherited = sess.get("pending_goal")
+        if inherited and (len(prompt.split()) <= 3 or first.lower().strip(".! ") in CONTINUE_WORDS):
+            goal = inherited
+        else:
+            goal = first
+        sess["goal"] = goal
+        sess["prompts"] = 1
+        common.save_session(sid, sess)
+        out = {
+            "additionalContext": (
+                "lean-session: session goal = \"{}\". Keep this session to that goal. "
+                "If a later request falls outside it, say so briefly and suggest finishing "
+                "with a handoff and a fresh session.".format(goal)
+            ),
+            "sessionTitle": goal[:60],
+        }
+        return out
+    sess["prompts"] = sess.get("prompts", 0) + 1
+    common.save_session(sid, sess)
+    n = int(common.option("drift_every_n", 5))
+    if n > 0 and sess["prompts"] % n == 0:
+        verdict = common.run_haiku(DRIFT_PROMPT.format(goal=sess["goal"], prompt=prompt[:2000]), timeout=25)
+        if verdict and verdict.upper().startswith("OUT"):
+            reason = verdict.split(":", 1)[-1].strip()
+            out = {
+                "additionalContext": (
+                    "lean-session drift check: this request looks outside the session goal "
+                    "(\"{}\"): {}. Tell the user in one line before proceeding.".format(sess["goal"], reason)
+                ),
+                "systemMessage": "lean-session: possible drift from goal — " + reason,
+            }
+    return out or None
+
+
+def main():
+    if common.is_child():
+        return
+    data = common.read_input()
+    sid = data.get("session_id")
+    if not sid:
+        return
+    sess = common.load_session(sid)
+    if cold_guard(data, sid, sess):
+        sys.exit(2)
+    out = goal_step(data, sid, sess)
+    if out:
+        msg = out.pop("systemMessage", None)
+        payload = {"hookSpecificOutput": dict(hookEventName="UserPromptSubmit", **out)}
+        if msg:
+            payload["systemMessage"] = msg
+        common.emit(payload)
+
+
+if __name__ == "__main__":
+    main()
