@@ -59,6 +59,7 @@ def render(d):
 def main():
     try:
         d = json.load(sys.stdin)
+        assert isinstance(d, dict)
     except Exception:
         print("lean-session: no data")
         return
@@ -67,8 +68,11 @@ def main():
         prev = common.load_status(sid)
         new = {k: d.get(k) for k in ("model", "prompt_cache", "rate_limits", "context_window", "cost")}
         common.save_status(sid, {k: (v if v is not None else prev.get(k)) for k, v in new.items()})
-    print(render(d))
+    try:
+        print(render(d))
+    except Exception:
+        print(str((d.get("model") or {}).get("display_name") or "lean-session"))
 
 
 if __name__ == "__main__":
-    main()
+    common.guarded(main)

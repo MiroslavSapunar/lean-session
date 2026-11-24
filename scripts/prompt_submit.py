@@ -93,16 +93,16 @@ def goal_step(data, sid, sess):
 
 
 def main():
-    if common.is_child():
-        return
     data = common.read_input()
     sid = data.get("session_id")
     if not sid:
         return
-    sess = common.load_session(sid)
-    if cold_guard(data, sid, sess):
+    with common.locked(sid):
+        sess = common.load_session(sid)
+        blocked = cold_guard(data, sid, sess)
+        out = None if blocked else goal_step(data, sid, sess)
+    if blocked:
         sys.exit(2)
-    out = goal_step(data, sid, sess)
     if out:
         msg = out.pop("systemMessage", None)
         payload = {"hookSpecificOutput": dict(hookEventName="UserPromptSubmit", **out)}
@@ -112,4 +112,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    common.guarded(main)

@@ -1,4 +1,5 @@
 """Shared helpers for lean-session hooks. Python 3.8+, stdlib only."""
+import contextlib
 import json
 import os
 import re
@@ -22,7 +23,8 @@ def is_child():
 
 def read_input():
     try:
-        return json.load(sys.stdin) or {}
+        data = json.load(sys.stdin)
+        return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
@@ -39,7 +41,8 @@ def option(key, default):
 
 def _read_json(path):
     try:
-        return json.loads(Path(path).read_text())
+        data = json.loads(Path(path).read_text())
+        return data if isinstance(data, dict) else {}
     except Exception:
         return {}
 
@@ -51,6 +54,43 @@ def _write_json(path, data):
     with os.fdopen(fd, "w") as f:
         json.dump(data, f, indent=1)
     os.replace(tmp, path)
+
+
+def _dict(v):
+    return v if isinstance(v, dict) else {}
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+@contextlib.contextmanager
+def locked(sid):
+    """Serialise read-modify-write of one session's state across hook processes."""
+    try:
+        import fcntl
+    except ImportError:  # not POSIX; best effort
+        yield
+        return
+    lock = STATE / "sessions" / ((sid or "_") + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def guarded(main):
+    """A hook must never break the session: any error → silent exit 0.
+    SystemExit (the intentional exit 2) passes through."""
+    if is_child():
+        return
+    try:
+        main()
+    except Exception:
+        sys.exit(0)
 
 
 # Hook-owned session state (goal, counters, override). Status-line state lives
@@ -93,6 +133,8 @@ def to_epoch(value):
     """Accept epoch seconds/ms or an ISO-8601 string."""
     if value is None:
         return None
+    if isinstance(value, bool):
+        return None
     if isinstance(value, (int, float)):
         return value / 1000.0 if value > 1e11 else float(value)
     try:
@@ -110,18 +152,18 @@ def cache_state(sid, sess=None):
     expiry, else last Stop time + last known TTL."""
     now = time.time()
     st = load_status(sid)
-    pc = st.get("prompt_cache") or {}
+    pc = _dict(st.get("prompt_cache"))
     exp = to_epoch(pc.get("expires_at"))
     if exp is None:
-        sess = sess if sess is not None else load_session(sid)
-        last = sess.get("last_stop")
+        sess = _dict(sess) if sess is not None else load_session(sid)
+        last = to_epoch(sess.get("last_stop"))
         if not last:
             return {"cold": False}
         exp = last + ttl_seconds(pc.get("ttl") or sess.get("ttl"))
-    tokens = pc.get("recache_tokens_if_cold") or (st.get("context_window") or {}).get("total_input_tokens")
+    tokens = _num(pc.get("recache_tokens_if_cold")) or _num(_dict(st.get("context_window")).get("total_input_tokens"))
     usd = None
     if tokens:
-        model = ((st.get("model") or {}).get("id") or "").lower()
+        model = str(_dict(st.get("model")).get("id") or "").lower()
         price = next((p for k, p in INPUT_PRICE.items() if k in model), 4.0)
         mult = 2.0 if str(pc.get("ttl")) == "1h" else 1.25
         usd = tokens / 1e6 * price * mult

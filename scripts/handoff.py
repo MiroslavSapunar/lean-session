@@ -30,6 +30,7 @@ def write(sid, transcript_path, cwd, last_message=None, sess=None):
     info = transcript.parse(transcript_path) if transcript_path else {}
     last = last_message or info.get("last_assistant") or ""
     lines = [
+        "<!-- lean-session:" + sid + " -->",
         "# Session handoff",
         "",
         "- **Goal:** " + (sess.get("goal") or "(not set)"),
@@ -64,17 +65,16 @@ def summarize(sid, transcript_path, cwd):
     if not out:
         return
     d = common.handoff_dir(cwd)
-    for name in (sid + ".md", "latest.md"):
-        p = d / name
-        if p.exists():
-            body = p.read_text()
-            head, sep, rest = body.partition("\n\n")
-            p.write_text(head + sep + "## Summary\n" + out.strip() + "\n\n" + rest)
+    with common.locked(sid):
+        for name in (sid + ".md", "latest.md"):
+            p = d / name
+            if p.exists() and p.read_text().startswith("<!-- lean-session:" + sid + " -->"):
+                body = p.read_text()
+                head, sep, rest = body.partition("\n\n")
+                p.write_text(head + sep + "## Summary\n" + out.strip() + "\n\n" + rest)
 
 
 def main():
-    if common.is_child():
-        return
     if len(sys.argv) >= 5 and sys.argv[1] == "--summarize":
         summarize(sys.argv[2], sys.argv[3], sys.argv[4])
         return
@@ -82,12 +82,13 @@ def main():
     sid = data.get("session_id")
     if not sid:
         return
-    sess = common.load_session(sid)
-    sess["last_stop"] = time.time()
-    sess.pop("override", None)  # a completed turn means the cache is warm again
-    common.save_session(sid, sess)
-    write(sid, data.get("transcript_path"), data.get("cwd"), data.get("last_assistant_message"), sess)
+    with common.locked(sid):
+        sess = common.load_session(sid)
+        sess["last_stop"] = time.time()
+        sess.pop("override", None)  # a completed turn means the cache is warm again
+        common.save_session(sid, sess)
+        write(sid, data.get("transcript_path"), data.get("cwd"), data.get("last_assistant_message"), sess)
 
 
 if __name__ == "__main__":
-    main()
+    common.guarded(main)

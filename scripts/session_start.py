@@ -8,8 +8,6 @@ import common  # noqa: E402
 
 
 def main():
-    if common.is_child():
-        return
     data = common.read_input()
     sid = data.get("session_id")
     source = data.get("source")
@@ -20,8 +18,9 @@ def main():
     if source in ("startup", "clear"):
         latest = common.handoff_dir(cwd) / "latest.md"
         max_age = float(common.option("handoff_max_age_days", 7)) * 86400
-        if latest.exists() and time.time() - latest.stat().st_mtime < max_age and sid not in latest.read_text():
-            text = latest.read_text()
+        text = latest.read_text() if latest.exists() else ""
+        fresh = text and time.time() - latest.stat().st_mtime < max_age
+        if fresh and not text.startswith("<!-- lean-session:" + str(sid) + " -->"):
             ctx.append(
                 "lean-session: handoff from the previous session in this project is below. "
                 "Before doing anything, state its goal and next step in one line and ask the user "
@@ -29,9 +28,10 @@ def main():
             )
             goal = next((l.split("**Goal:**", 1)[1].strip() for l in text.splitlines() if "**Goal:**" in l), "")
             if goal and goal != "(not set)" and sid:
-                sess = common.load_session(sid)
-                sess["pending_goal"] = goal
-                common.save_session(sid, sess)
+                with common.locked(sid):
+                    sess = common.load_session(sid)
+                    sess["pending_goal"] = goal
+                    common.save_session(sid, sess)
             msg = "lean-session: previous handoff loaded (" + str(latest) + ")"
 
     elif source == "resume" and data.get("prompt_cache_likely_expired"):
@@ -52,4 +52,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    common.guarded(main)

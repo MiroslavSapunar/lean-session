@@ -116,6 +116,25 @@ def test_statusline_renders_and_saves():
         assert (Path(st) / "lean-session" / "sessions" / "s7.status.json").exists()
 
 
+def test_malformed_state_never_breaks_the_hook():
+    with tempfile.TemporaryDirectory() as st:
+        p = Path(st) / "lean-session" / "sessions"
+        p.mkdir(parents=True)
+        (p / "s8.status.json").write_text(json.dumps({"prompt_cache": ["bad"], "model": "x"}))
+        (p / "s8.json").write_text(json.dumps({"last_stop": "yesterday", "goal": 3}))
+        r = run("prompt_submit.py", base("s8", st), st)
+        assert r.returncode == 0 and "Traceback" not in r.stderr
+        r = run("statusline.py", {"session_id": "s8", "cost": {"total_cost_usd": "x"}}, st)
+        assert r.returncode == 0 and "Traceback" not in r.stderr
+
+
+def test_own_handoff_is_not_reinjected():
+    with tempfile.TemporaryDirectory() as st:
+        run("handoff.py", {"session_id": "same", "cwd": st, "transcript_path": str(FIXTURE)}, st)
+        r = run("session_start.py", {"session_id": "same", "cwd": st, "source": "clear"}, st)
+        assert "additionalContext" not in r.stdout
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
