@@ -77,6 +77,8 @@ def looks_like_path(s):
     s = clean_ref(s)
     if " " in s or PLACEHOLDER.search(s) or "://" in s or s.startswith("-"):
         return False
+    if s.startswith("/") and s.count("/") == 1:  # /command or /plugin:skill, not a path
+        return False
     if s.startswith(("~/", "/", "./", "../")):
         return len(s) > 2
     return "/" in s and bool(re.search(r"\.[A-Za-z0-9]{1,6}$", s))

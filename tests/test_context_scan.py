@@ -16,7 +16,7 @@ def make(home, cwd):
     (home / "real.md").write_text("x")
     (home / "work" / "acme-api" / ".git").mkdir(parents=True)
     (home / ".claude" / "CLAUDE.md").write_text(
-        "# Global\n\n- Read `~/real.md` first.\n- Also `~/gone/notes.md` and `<scratchpad>/x.prompt`.\n"
+        "# Global\n\n- Read `~/real.md` first.\n- Also `~/gone/notes.md` and `<scratchpad>/x.prompt`. Run `/lean-session:delegate`.\n"
         "- @~/missing-import.md\n- Deploy from ~/work/acme-api with make.\n"
         "- Always run the full test suite before every single commit.\n"
         "```\n`~/inside/fence.md`\n```\n")
@@ -38,7 +38,7 @@ def test_scan_finds_each_problem():
         assert kinds == sorted(["missing-path", "missing-import", "project-in-global", "near-duplicate",
                                 "index-dangling", "index-missing", "memory-frontmatter"]), kinds
         details = " ".join(f["detail"] for f in r["findings"])
-        assert "~/gone/notes.md" in details and "fence" not in details and "scratchpad" not in details
+        assert "~/gone/notes.md" in details and "fence" not in details and "scratchpad" not in details and "delegate" not in details
         assert "~/work/acme-api" in details
 
 
