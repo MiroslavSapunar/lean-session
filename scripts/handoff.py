@@ -3,6 +3,7 @@
 Stop hook (default): write handoff mechanically from the transcript, zero tokens.
 --summarize <session_id> <transcript> <cwd>: append a Haiku summary (detached run).
 """
+import json
 import sys
 import time
 from datetime import datetime
@@ -56,6 +57,30 @@ def write(sid, transcript_path, cwd, last_message=None, sess=None):
     return path
 
 
+def log_turn(sid, cwd, sess):
+    """Append one row per finished turn to costs.jsonl (input for the M5 evaluation).
+    Cost comes from the last status-line snapshot, so turn_usd can lag by a turn;
+    per-goal sums stay exact."""
+    st = common.load_status(sid)
+    total = common._num(common._dict(st.get("cost")).get("total_cost_usd"))
+    if total is None:
+        return
+    prev = common._num(sess.get("last_cost")) or 0.0
+    sess["last_cost"] = total
+    pc = common._dict(st.get("prompt_cache"))
+    row = {
+        "ts": round(time.time()), "sid": sid, "project": common.project_slug(cwd),
+        "goal": sess.get("goal"), "prompt_n": sess.get("prompts"),
+        "model": common._dict(st.get("model")).get("id"),
+        "effort": common._dict(st.get("effort")).get("level"),
+        "turn_usd": round(total - prev if total >= prev else total, 4),  # total < prev: counter reset "total_usd": round(total, 4),
+        "cache_hit": pc.get("hit_ratio"), "ctx_pct": common._dict(st.get("context_window")).get("used_percentage"),
+    }
+    common.STATE.mkdir(parents=True, exist_ok=True)
+    with open(common.STATE / "costs.jsonl", "a") as f:
+        f.write(json.dumps(row) + "\n")
+
+
 def summarize(sid, transcript_path, cwd):
     sess = common.load_session(sid)
     tail = transcript.excerpt(transcript_path, max_chars=20000)
@@ -86,6 +111,7 @@ def main():
         sess = common.load_session(sid)
         sess["last_stop"] = time.time()
         sess.pop("override", None)  # a completed turn means the cache is warm again
+        log_turn(sid, data.get("cwd"), sess)
         common.save_session(sid, sess)
         write(sid, data.get("transcript_path"), data.get("cwd"), data.get("last_assistant_message"), sess)
 

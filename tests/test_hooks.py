@@ -132,7 +132,105 @@ def test_own_handoff_is_not_reinjected():
     with tempfile.TemporaryDirectory() as st:
         run("handoff.py", {"session_id": "same", "cwd": st, "transcript_path": str(FIXTURE)}, st)
         r = run("session_start.py", {"session_id": "same", "cwd": st, "source": "clear"}, st)
-        assert "additionalContext" not in r.stdout
+        assert "handoff from the previous session" not in r.stdout
+
+
+def test_goal_uses_text_after_short_first_line_and_drops_table_chars():
+    with tempfile.TemporaryDirectory() as st:
+        prompt = "lets complete the plugin:\n│ Feature │ Status │\n├──┼──┤\n│ (c) gauge │ M2 │"
+        run("prompt_submit.py", base("g1", st, prompt=prompt), st)
+        goal = json.loads(sess_path(st, "g1").read_text())["goal"]
+        assert goal == "lets complete the plugin: Feature Status (c) gauge M2", goal
+        run("prompt_submit.py", base("g2", st, prompt="│──│\n├──┤"), st)
+        assert "goal" not in json.loads(sess_path(st, "g2").read_text() if sess_path(st, "g2").exists() else "{}")
+
+
+def test_continue_line_inherits_goal_even_with_more_text():
+    with tempfile.TemporaryDirectory() as st:
+        p = sess_path(st, "g3")
+        p.parent.mkdir(parents=True)
+        p.write_text(json.dumps({"pending_goal": "Ship M2"}))
+        run("prompt_submit.py", base("g3", st, prompt="continue\nand run the tests after"), st)
+        assert json.loads(p.read_text())["goal"] == "Ship M2"
+
+
+def test_stop_logs_turn_cost_delta():
+    with tempfile.TemporaryDirectory() as st:
+        sp = Path(st) / "lean-session" / "sessions" / "c1.status.json"
+        sp.parent.mkdir(parents=True)
+        for total in (0.5, 0.8):
+            sp.write_text(json.dumps({"cost": {"total_cost_usd": total}, "effort": {"level": "medium"},
+                                      "model": {"id": "claude-opus-5-5"}}))
+            run("handoff.py", {"session_id": "c1", "cwd": st, "transcript_path": str(FIXTURE)}, st)
+        rows = [json.loads(l) for l in (Path(st) / "lean-session" / "costs.jsonl").read_text().splitlines()]
+        assert [r["turn_usd"] for r in rows] == [0.5, 0.3] and rows[1]["effort"] == "medium"
+        sp.write_text(json.dumps({"cost": {"total_cost_usd": 0.1}}))  # counter reset
+        run("handoff.py", {"session_id": "c1", "cwd": st, "transcript_path": str(FIXTURE)}, st)
+        last = json.loads((Path(st) / "lean-session" / "costs.jsonl").read_text().splitlines()[-1])
+        assert last["turn_usd"] == 0.1
+
+
+def test_statusline_shows_cached_codex_limits():
+    with tempfile.TemporaryDirectory() as st:
+        bin_dir = Path(st) / "bin"
+        bin_dir.mkdir()
+        fake = bin_dir / "codex"
+        fake.write_text("#!/bin/sh\necho codex-cli 1.0.0\n")
+        fake.chmod(0o755)
+        cache = Path(st) / "lean-session" / "codex_limits.json"
+        cache.parent.mkdir(parents=True)
+        cache.write_text(json.dumps({"ts": time.time(), "windows": {
+            "5h": {"used_percentage": 4, "resets_at": time.time() + 3600},
+            "7d": {"used_percentage": 91, "resets_at": time.time() + 300000}}}))
+        r = run("statusline.py", {"session_id": "x1", "model": {"display_name": "Opus"}}, st,
+                {"PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]})
+        rows = r.stdout.splitlines()
+        assert len(rows) == 2 and rows[1].startswith("codex") and "5h 4%" in rows[1] and "7d 91%" in rows[1], rows
+        r = run("statusline.py", {"session_id": "x1", "model": {"display_name": "Opus"}}, st, {"PATH": "/usr/bin:/bin"})
+        assert "codex" not in r.stdout
+
+
+def test_review_nudge_on_startup_until_marked():
+    with tempfile.TemporaryDirectory() as st:
+        r = run("session_start.py", {"session_id": "n1", "cwd": st, "source": "startup"}, st)
+        assert "context-review" in json.loads(r.stdout)["systemMessage"]
+        subprocess.run([sys.executable, str(SCRIPTS / "context_scan.py"), "--mark-reviewed"],
+                       env=dict(os.environ, XDG_STATE_HOME=st), capture_output=True)
+        r = run("session_start.py", {"session_id": "n1", "cwd": st, "source": "startup"}, st)
+        assert "context-review" not in r.stdout
+
+
+def test_delegate_line_only_when_codex_on_path():
+    with tempfile.TemporaryDirectory() as st:
+        bin_dir = Path(st) / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "codex").write_text("#!/bin/sh\necho codex-cli 9.8.7\n")
+        (bin_dir / "codex").chmod(0o755)
+        path = str(bin_dir) + os.pathsep + "/usr/bin:/bin"
+        r = run("session_start.py", {"session_id": "d1", "cwd": st, "source": "startup"}, st, {"PATH": path})
+        assert "delegates available: codex 9.8.7" in r.stdout, r.stdout
+        r = run("session_start.py", {"session_id": "d1", "cwd": st, "source": "startup"}, st, {"PATH": "/usr/bin:/bin"})
+        assert "delegates available" not in r.stdout
+        (bin_dir / "codex").write_text("#!/bin/sh\necho codex-cli 9.8.7 >&2; exit 1\n")
+        r = run("session_start.py", {"session_id": "d2", "cwd": st, "source": "startup"},
+                st, {"PATH": path})
+        assert "delegates available: codex 9.8.7" in r.stdout  # cached for a day
+
+
+def test_codex_refresh_times_out_and_backs_off():
+    with tempfile.TemporaryDirectory() as st:
+        bin_dir = Path(st) / "bin"
+        bin_dir.mkdir()
+        (bin_dir / "codex").write_text("#!/bin/sh\nsleep 30\n")  # never answers
+        (bin_dir / "codex").chmod(0o755)
+        env = dict(os.environ, XDG_STATE_HOME=st, PATH=str(bin_dir) + os.pathsep + os.environ["PATH"])
+        code = ("import sys; sys.path.insert(0, %r); import codex_limits as c; "
+                "c.query = (lambda q: (lambda timeout=20: q(timeout=1)))(c.query); c.refresh()") % str(SCRIPTS)
+        t = time.time()
+        subprocess.run([sys.executable, "-c", code], env=env, timeout=15)
+        assert time.time() - t < 8
+        cache = json.loads((Path(st) / "lean-session" / "codex_limits.json").read_text())
+        assert cache.get("error") and not (Path(st) / "lean-session" / "codex_limits.refreshing").exists()
 
 
 if __name__ == "__main__":

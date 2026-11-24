@@ -2,6 +2,7 @@
 
 One entry point so the order is fixed: a blocked prompt never counts toward the goal.
 """
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,17 @@ New request: {prompt}
 
 Is the new request part of, or a direct step toward, the session goal?
 Answer exactly one line: "IN" or "OUT: <reason in under 12 words>"."""
+
+
+def goal_text(prompt, limit=200):
+    """Whole prompt, flattened: a short first line ("do this:") needs what follows it.
+    Table/box-drawing characters from pasted output are dropped."""
+    text = re.sub(r"[\u2500-\u257f]+", " ", prompt)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0]
+    return cut + "…"
 
 
 def cold_guard(data, sid, sess):
@@ -57,12 +69,14 @@ def goal_step(data, sid, sess):
         return None
     out = {}
     if not sess.get("goal"):
-        first = prompt.splitlines()[0][:200]
+        first = next((l.strip() for l in prompt.splitlines() if l.strip()), "")
         inherited = sess.get("pending_goal")
         if inherited and (len(prompt.split()) <= 3 or first.lower().strip(".! ") in CONTINUE_WORDS):
             goal = inherited
         else:
-            goal = first
+            goal = goal_text(prompt)
+        if not goal:
+            return None
         sess["goal"] = goal
         sess["prompts"] = 1
         common.save_session(sid, sess)

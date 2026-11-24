@@ -1,0 +1,10 @@
+{
+  "name": "codex",
+  "detect": ["codex", "--version"],
+  "version_regex": "(\\d+\\.\\d+\\.\\d+)",
+  "run": "codex exec -C {repo} -s {sandbox} --ephemeral -o {out} - < {prompt}",
+  "sandbox": { "write": "workspace-write", "read": "read-only" },
+  "needs_git_repo": true,
+  "limits": "codex_limits",
+  "notes": "Reads no CLAUDE.md, skills or memory: the brief is the whole contract. Never commits."
+}

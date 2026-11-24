@@ -5,6 +5,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import common  # noqa: E402
+import context_scan  # noqa: E402
+import delegates  # noqa: E402
 
 
 def main():
@@ -18,7 +20,7 @@ def main():
     if source in ("startup", "clear"):
         latest = common.handoff_dir(cwd) / "latest.md"
         max_age = float(common.option("handoff_max_age_days", 7)) * 86400
-        text = latest.read_text() if latest.exists() else ""
+        text = latest.read_text() if latest.is_file() and latest.stat().st_size < 200_000 else ""
         fresh = text and time.time() - latest.stat().st_mtime < max_age
         if fresh and not text.startswith("<!-- lean-session:" + str(sid) + " -->"):
             ctx.append(
@@ -34,13 +36,23 @@ def main():
                     common.save_session(sid, sess)
             msg = "lean-session: previous handoff loaded (" + str(latest) + ")"
 
-    elif source == "resume" and data.get("prompt_cache_likely_expired"):
+    if source in ("startup", "clear"):
+        line = delegates.summary_line()
+        if line:
+            ctx.append(line)
+
+    if source == "resume" and data.get("prompt_cache_likely_expired"):
         usd = data.get("estimated_cache_write_usd")
         mins = int((data.get("seconds_since_last_response") or 0) // 60)
         msg = (
             "lean-session: resuming a cold session ({}m idle{}). Consider /clear — the handoff "
             "for this project is loaded on a fresh start.".format(mins, ", ≈${:.2f} to rebuild".format(usd) if usd else "")
         )
+
+    notes = [msg] if msg else []
+    if source == "startup" and context_scan.due(float(common.option("review_every_days", 14))):
+        notes.append("lean-session: CLAUDE.md/memory review is due → /lean-session:context-review")
+    msg = "\n".join(notes) or None
 
     payload = {}
     if ctx:

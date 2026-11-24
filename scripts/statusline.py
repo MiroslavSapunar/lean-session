@@ -10,6 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import common  # noqa: E402
+import delegates  # noqa: E402
 
 DIM, RED, YEL, RST = "\033[2m", "\033[31m", "\033[33m", "\033[0m"
 
@@ -53,7 +54,14 @@ def render(d):
         s = _pct(label, rl.get(key))
         if s:
             parts.append(s)
-    return f" {DIM}│{RST} ".join(parts)
+    sep = f" {DIM}│{RST} "
+    lines = [sep.join(parts)]
+    for d in delegates.available():  # one row per local LLM tool with a limits reader
+        win = delegates.limits(d["name"])
+        segs = [s for s in (_pct(k, win.get(k)) for k in sorted(win, key=lambda k: (k != "5h", k))) if s]
+        if segs:
+            lines.append(sep.join([d["name"]] + segs))
+    return "\n".join(lines)
 
 
 def main():
@@ -66,7 +74,7 @@ def main():
     sid = d.get("session_id")
     if sid:
         prev = common.load_status(sid)
-        new = {k: d.get(k) for k in ("model", "prompt_cache", "rate_limits", "context_window", "cost")}
+        new = {k: d.get(k) for k in ("model", "effort", "prompt_cache", "rate_limits", "context_window", "cost")}
         common.save_status(sid, {k: (v if v is not None else prev.get(k)) for k, v in new.items()})
     try:
         print(render(d))

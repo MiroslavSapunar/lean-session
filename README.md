@@ -6,8 +6,10 @@ Claude Code plugin for token-frugal sessions.
 |---|---|
 | (d) Cold-cache guard: blocks the first prompt after the prompt cache expired; handoff is written without touching the cold session | M1 |
 | (e) One goal per session: first prompt = goal + title; Haiku drift check every N prompts; rolling handoff loaded on `/clear` | M1 |
-| (c) Usage gauge: model·effort, context %, cost, cache countdown, 5h / 7d plan limits | M1 basic, M2 |
-| (f) CLAUDE.md / memory review · (b) local LLM delegation · (a) effort/model routing | planned |
+| (c) Usage gauge: model·effort, context %, cost, cache countdown, 5h / 7d plan limits, Codex 5h / 7d; per-turn cost log | M2 |
+| (f) CLAUDE.md / memory review: `/lean-session:context-review`, nudged at startup every N days | M3 |
+| (b) Local LLM delegation: delegates detected at startup, `/lean-session:delegate`; add a tool = one `delegates/*.json` | M4 |
+| (a) Effort/model routing | planned (needs ~1 week of cost log) |
 
 ## Install on a machine (macOS, Ubuntu, WSL — needs `python3`)
 
@@ -22,8 +24,9 @@ Update later: `claude plugin marketplace update lean-session`.
 
 - State and handoffs: `${XDG_STATE_HOME:-~/.local/state}/lean-session/` (machine-local, never in repos).
 - Latest handoff for a project: `handoffs/<project-path-slug>/latest.md`.
-- Options (`/plugin` → lean-session → configure): `drift_every_n` (5, 0 = off), `handoff_max_age_days` (7).
+- Per-turn cost log: `costs.jsonl`. Codex limits cache: `codex_limits.json` (refreshed every 10 min via `codex app-server`).
+- Options (`/plugin` → lean-session → configure): `drift_every_n` (5, 0 = off), `handoff_max_age_days` (7), `review_every_days` (14, 0 = off).
 
 ## Develop
 
-`python3 tests/test_transcript.py && python3 tests/test_hooks.py`
+`for t in tests/test_*.py; do python3 $t || break; done`

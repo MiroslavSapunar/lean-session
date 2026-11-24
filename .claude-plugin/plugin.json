@@ -1,8 +1,10 @@
 {
   "name": "lean-session",
-  "version": "0.1.1",
-  "description": "Token-frugal sessions: cold-cache guard, one goal per session with rolling handoff, usage gauge.",
-  "author": { "name": "Miroslav Sapunar" },
+  "version": "0.2.0",
+  "description": "Token-frugal sessions: cold-cache guard, one goal per session with rolling handoff, usage gauge, memory review, local LLM delegation.",
+  "author": {
+    "name": "Miroslav Sapunar"
+  },
   "userConfig": {
     "drift_every_n": {
       "type": "number",
@@ -15,6 +17,12 @@
       "title": "Handoff max age (days)",
       "description": "Inject the previous session's handoff at startup only if newer than this.",
       "default": 7
+    },
+    "review_every_days": {
+      "type": "number",
+      "title": "Memory review interval (days)",
+      "description": "Nudge at session start when CLAUDE.md/memory was last reviewed longer ago than this. 0 disables.",
+      "default": 14
     }
   }
 }
