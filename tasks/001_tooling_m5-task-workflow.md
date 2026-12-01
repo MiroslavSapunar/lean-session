@@ -116,7 +116,7 @@ Runs once per project per plugin version (marker in plugin state). Legacy `tasks
 - A WSL workspace migrated with no lost rows; menu works there.
 
 ## State / next step
-Gate A passed, step 0 done. Next: step 1 (format + `tasks_lint.py` + tests).
+Steps 0–1 done: `tasks_lint.py` (parse, lint, `--next`) + `tests/test_tasks_lint.py`; repo lints clean. Next: step 2 — staleness + session-start menu + goal mapping, reusing `tasks_lint.parse`.
 
 ## Spin-offs
 - —

@@ -69,3 +69,5 @@ Drop a `delegates/<name>.json` next to `codex.json` (detect command, version reg
 ## Develop
 
 `for t in tests/test_*.py; do python3 $t || break; done`
+
+Task files (`TASKS.md`, `tasks/`) must lint clean before a commit: `python3 scripts/tasks_lint.py`.
