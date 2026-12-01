@@ -416,6 +416,72 @@ def test_session_start_tidies_handoffs():
         assert "latest.md" in (h / "adhoc.md").read_text()
 
 
+def test_link_task_moves_adhoc_handoff():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        start(st, "k1", d)
+        run("prompt_submit.py", base("k1", str(d), prompt="fix the C thing"), st)
+        stop(st, "k1", d)
+        assert (hdir(st, d) / "adhoc.md").is_file()
+        env = dict(os.environ, XDG_STATE_HOME=st)
+        out = subprocess.run([sys.executable, str(SCRIPTS / "handoff.py"), "--task", "k1", str(d), "3"],
+                             capture_output=True, text=True, env=env).stdout
+        assert "linked to task 003" in out, out
+        assert (hdir(st, d) / "task-003.md").is_file() and not (hdir(st, d) / "adhoc.md").exists()
+        sess = json.loads(sess_path(st, "k1").read_text())
+        assert sess["task"] == "003" and sess["goal"] == d.name + "#003 — C"
+        out = subprocess.run([sys.executable, str(SCRIPTS / "handoff.py"), "--task", "k1", str(d), "004x"],
+                             capture_output=True, text=True, env=env).stdout
+        assert "not an open task" in out
+
+
+def test_stop_nudges_once_when_task_state_untouched():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        start(st, "k2", d)
+        run("prompt_submit.py", base("k2", str(d), prompt="1"), st)  # task 002
+        (d / "code.txt").write_text("x")
+        git(d, "add", "-A")
+        git(d, "commit", "-qm", "work")
+        stop(st, "k2", d)
+        r = run("prompt_submit.py", base("k2", str(d), prompt="next thing"), st)
+        assert "task 002 state not updated" in json.loads(r.stdout)["systemMessage"]
+        stop(st, "k2", d)
+        r = run("prompt_submit.py", base("k2", str(d), prompt="more"), st)
+        assert "state not updated" not in r.stdout  # once per session
+
+
+def test_no_nudge_when_next_cell_updated():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        start(st, "k3", d)
+        run("prompt_submit.py", base("k3", str(d), prompt="1"), st)
+        t = d / "TASKS.md"
+        t.write_text(t.read_text().replace("| second |", "| second, part two |"))
+        git(d, "commit", "-qam", "work")
+        stop(st, "k3", d)
+        r = run("prompt_submit.py", base("k3", str(d), prompt="next"), st)
+        assert "state not updated" not in r.stdout
+
+
+def test_no_tasks_hint_once_and_sweep_in_review_line():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        assert "no TASKS.md here" in start(st, "k4", w)["systemMessage"]
+        r = run("session_start.py", {"session_id": "k5", "cwd": w, "source": "startup"}, st)
+        assert "no TASKS.md" not in r.stdout
+        d = task_repo(Path(w) / "p")
+        assert "context-review + /lean-session:tasks sweep" in start(st, "k6", d)["systemMessage"]
+
+
+def test_menu_json_cli():
+    with tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        out = json.loads(subprocess.run([sys.executable, str(SCRIPTS / "tasks_menu.py"), "--cwd", str(d)],
+                                        capture_output=True, text=True).stdout)
+        assert out["open"] == 6 and [s["num"] for s in out["slots"]] == ["002", "001", "005"]
+        assert out["slots"][2]["neglected"] is True
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

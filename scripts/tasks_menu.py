@@ -8,6 +8,9 @@ import subprocess
 import time
 from pathlib import Path
 
+import json
+import sys
+
 import tasks_lint
 
 GIT_TIMEOUT = 3
@@ -144,3 +147,52 @@ def state_section(path):
         return ""
     m = re.search(r"^## State[^\n]*\n(.*?)(?=^## |\Z)", text, re.S | re.M)
     return m.group(1).strip() if m else ""
+
+
+def snapshot(cwd, num):
+    """What the Stop nudge compares: the row's Next cell, the file's State section, git HEAD."""
+    row = next((r for r in (tasks_lint.parse(cwd) or {}).get("rows", []) if r["num"] == num), None)
+    if not row:
+        return None
+    return {"next": row["next"],
+            "state": state_section(Path(cwd) / row["file"]) if row["file"] else "",
+            "head": (_git(cwd, "rev-parse", "HEAD") or "").strip()}
+
+
+def link(sess, cwd, num):
+    """Bind a session to task num → goal text, or None if the task is not an open row."""
+    row = next((r for r in (tasks_lint.parse(cwd) or {}).get("rows", [])
+                if r["num"] == num and tasks_lint.is_open(r["status"])), None)
+    if not row:
+        return None
+    sess["task"] = row["num"]
+    sess["task_next"] = row["next"]
+    sess["task_base"] = snapshot(cwd, num)
+    return "{}#{} — {}".format(Path(cwd).name or "task", row["num"], row["title"]), row
+
+
+def needs_nudge(sess, cwd, files_touched):
+    """True once: a task session that committed or edited files left the task's state untouched."""
+    base = sess.get("task_base")
+    if not sess.get("task") or sess.get("nudged") or not isinstance(base, dict):
+        return False
+    now = snapshot(cwd, sess["task"])
+    if now is None:
+        return False
+    worked = bool(files_touched) or (now["head"] and now["head"] != base.get("head"))
+    return worked and now["next"] == base.get("next") and now["state"] == base.get("state")
+
+
+def main(argv):
+    cwd = Path(argv[argv.index("--cwd") + 1]) if "--cwd" in argv else Path.cwd()
+    r = slots(cwd, float(argv[argv.index("--neglect") + 1]) if "--neglect" in argv else 5)
+    if r is None:
+        print(json.dumps(None))
+        return
+    entries, open_n = r
+    print(json.dumps({"open": open_n, "slots": [dict(e["row"], key=e["key"], neglected=e["neglected"])
+                                                 for e in entries]}))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

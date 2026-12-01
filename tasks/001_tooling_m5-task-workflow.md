@@ -25,6 +25,7 @@ The plugin carries the whole work-tracking loop so no user-level `save-session` 
 - Picking a task never edits `TASKS.md`; status → `active` at the first checkpoint. (user)
 - Gate A accepted: one ad-hoc handoff per project · `latest.md`/per-sid copies dropped · migrated tasks start P2 · non-git staleness = file mtime · WSL domain rules move to modding `CLAUDE.md`s (WSL session). (user)
 - Migration = once-per-project-per-version setup check; Claude converts, lint verifies; no migration script. (user)
+- Free text that matches a task is linked only explicitly: `/lean-session:goal task NNN` sets the session's task and moves `adhoc.md` → `task-NNN.md`; Claude offers it in one line. Never auto-matched. (user)
 - SessionStart `systemMessage` is displayed to the user (step 0 verified) — menu goes there. (verified)
 
 ## Spec
@@ -117,7 +118,7 @@ Runs once per project per plugin version (marker in plugin state). Legacy `tasks
 - A WSL workspace migrated with no lost rows; menu works there.
 
 ## State / next step
-Steps 0–3 done: handoffs are `task-NNN.md`/`adhoc.md`, `↺` in the menu, session-start tidy (legacy `latest.md` → `adhoc.md`), `/lean-session:goal done`. Next: live check in task-menu-demo, then step 4 — Stop nudge, `tasks` skill, sweep nudge, no-TASKS.md line.
+Steps 0–4 done: Stop nudge (computed at Stop, shown on next prompt), `tasks` skill, `goal task NNN`, sweep in review line, once-per-project no-TASKS hint. Next: live check of the `tasks` skill in task-menu-demo, then step 5 (setup check + version marker).
 
 ## Spin-offs
 - —

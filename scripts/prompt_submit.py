@@ -82,11 +82,9 @@ def menu_pick(data, sess, prompt):
         goal = common.handoff_goal(text)
         return goal or None, "lean-session: continuing the ad-hoc handoff below.\n\n" + text
     if key in menu:
-        row = next((r for r in (tasks_lint.parse(cwd) or {}).get("rows", []) if r["num"] == menu[key]), None)
-        if row:
-            sess["task"] = row["num"]
-            sess["task_next"] = row["next"]
-            ref = Path(cwd).name or "task"
+        linked = tasks_menu.link(sess, cwd, menu[key])
+        if linked:
+            goal, row = linked
             ctx = "lean-session: working on task {} ({}).".format(row["num"], row["file"] or "no task file yet")
             state = tasks_menu.state_section(Path(cwd) / row["file"]) if row["file"] else ""
             if state:
@@ -95,9 +93,10 @@ def menu_pick(data, sess, prompt):
             max_age = float(common.option("handoff_max_age_days", 7)) * 86400
             if hp.is_file() and time.time() - hp.stat().st_mtime < max_age:
                 ctx += "\n\nThis task's handoff from its previous session (mechanical, may be stale vs the task file):\n\n" + hp.read_text()[:200_000]
-            return "{}#{} — {}".format(ref, row["num"], row["title"]), ctx
+            return goal, ctx
     return None, ("lean-session: check TASKS.md — if this goal matches an open task or idea, "
-                  "say which in one line.")
+                  "say which in one line; for a task, offer `/lean-session:goal task <NNN>` to link "
+                  "this session to it.")
 
 
 def goal_step(data, sid, sess):
@@ -130,10 +129,15 @@ def goal_step(data, sid, sess):
         }
         return out
     sess["prompts"] = sess.get("prompts", 0) + 1
+    nudge = sess.pop("nudge", None)
     common.save_session(sid, sess)
+    if nudge:
+        out = {"additionalContext": "lean-session: " + nudge + " — update its State / next step and "
+                                    "TASKS.md Next cell at this checkpoint.",
+               "systemMessage": "lean-session: " + nudge}
     n = int(common.option("drift_every_n", 5))
     if n > 0 and sess["prompts"] % n == 0:
-        verdict = common.run_haiku(DRIFT_PROMPT.format(goal=sess["goal"] + (" (next: " + sess["task_next"] + ")" if sess.get("task_next") else ""), prompt=prompt[:2000]), timeout=25)
+        verdict = None if out else common.run_haiku(DRIFT_PROMPT.format(goal=sess["goal"] + (" (next: " + sess["task_next"] + ")" if sess.get("task_next") else ""), prompt=prompt[:2000]), timeout=25)
         if verdict and verdict.upper().startswith("OUT"):
             reason = verdict.split(":", 1)[-1].strip()
             out = {

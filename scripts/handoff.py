@@ -3,6 +3,7 @@
 Stop hook (default): write handoff mechanically from the transcript, zero tokens.
 --summarize <session_id> <transcript> <cwd>: append a Haiku summary (detached run).
 --done <session_id> <cwd>: goal reached; delete this session's handoff, stop rewriting it.
+--task <session_id> <cwd> <NNN>: link this session to task NNN (adhoc.md → task-NNN.md).
 
 Path: handoffs/<project>/task-NNN.md when the session works on a task, else adhoc.md.
 """
@@ -14,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import common  # noqa: E402
+import tasks_menu  # noqa: E402
 import transcript  # noqa: E402
 
 SUMMARY_PROMPT = """You are writing a handoff note so a fresh session can continue this work.
@@ -113,9 +115,28 @@ def done(sid, cwd):
     print("lean-session: goal done; handoff %s removed" % p.name)
 
 
+def link_task(sid, cwd, num):
+    with common.locked(sid):
+        sess = common.load_session(sid)
+        linked = tasks_menu.link(sess, cwd, num)
+        if not linked:
+            print("lean-session: %s is not an open task in TASKS.md" % num)
+            return
+        sess["goal"] = linked[0]
+        sess.pop("done", None)
+        common.save_session(sid, sess)
+    adhoc, target = common.handoff_path(cwd), common.handoff_path(cwd, num)
+    if adhoc.is_file() and adhoc.read_text().startswith("<!-- lean-session:" + sid + " -->"):
+        adhoc.replace(target)
+    print("lean-session: session linked to task %s; goal = %s" % (num, linked[0]))
+
+
 def main():
     if len(sys.argv) >= 5 and sys.argv[1] == "--summarize":
         summarize(sys.argv[2], sys.argv[3], sys.argv[4])
+        return
+    if len(sys.argv) >= 5 and sys.argv[1] == "--task":
+        link_task(sys.argv[2], sys.argv[3], sys.argv[4].zfill(3))
         return
     if len(sys.argv) >= 4 and sys.argv[1] == "--done":
         done(sys.argv[2], sys.argv[3])
@@ -129,6 +150,11 @@ def main():
         sess["last_stop"] = time.time()
         sess.pop("override", None)  # a completed turn means the cache is warm again
         log_turn(sid, data.get("cwd"), sess)
+        if sess.get("task") and not sess.get("nudged") and data.get("cwd"):
+            info = transcript.parse(data.get("transcript_path")) if data.get("transcript_path") else {}
+            if tasks_menu.needs_nudge(sess, data.get("cwd"), info.get("files_touched")):
+                sess["nudged"] = True
+                sess["nudge"] = "task %s state not updated this session" % sess["task"]
         common.save_session(sid, sess)
         write(sid, data.get("transcript_path"), data.get("cwd"), data.get("last_assistant_message"), sess)
 

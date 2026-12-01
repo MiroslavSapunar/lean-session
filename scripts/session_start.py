@@ -31,6 +31,18 @@ def tidy(d, data_tasks):
             p.unlink()
 
 
+def first_visit(cwd):
+    """True the first time a project without TASKS.md is seen (the hint shows once)."""
+    path = common.STATE / "tasks_hint.json"
+    seen = common._read_json(path)
+    slug = common.project_slug(cwd)
+    if slug in seen:
+        return False
+    seen[slug] = int(time.time())
+    common._write_json(path, seen)
+    return True
+
+
 def main():
     data = common.read_input()
     sid = data.get("session_id")
@@ -94,7 +106,10 @@ def main():
 
     notes = [msg] if msg else []
     if source == "startup" and context_scan.due(float(common.option("review_every_days", 14))):
-        notes.append("lean-session: CLAUDE.md/memory review is due → /lean-session:context-review")
+        notes.append("lean-session: review due → /lean-session:context-review"
+                     + (" + /lean-session:tasks sweep" if cwd and (Path(cwd) / "TASKS.md").is_file() else ""))
+    if source == "startup" and cwd and not (Path(cwd) / "TASKS.md").is_file() and first_visit(cwd):
+        notes.append("lean-session: no TASKS.md here — /lean-session:tasks add to start one")
     msg = "\n".join(notes) or None
 
     payload = {}
