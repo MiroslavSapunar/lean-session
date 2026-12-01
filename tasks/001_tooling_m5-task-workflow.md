@@ -119,7 +119,7 @@ Runs once per project per plugin version (marker in plugin state). Legacy `tasks
 - A WSL workspace migrated with no lost rows; menu works there.
 
 ## State / next step
-Steps 0–4 done; step 5 built: templates + lint shape check, `setup.json` version marker, migration instruction. Next: release (bump + install), then first migration on one WSL workspace.
+Steps 0–5 built, released as 0.3.1 (user pushes + updates plugin). Next: WSL session — first migration on one workspace, then the rest; then step 6.
 
 ## Spin-offs
 - —
