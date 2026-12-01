@@ -23,6 +23,12 @@
       "title": "Memory review interval (days)",
       "description": "Nudge at session start when CLAUDE.md/memory was last reviewed longer ago than this. 0 disables.",
       "default": 14
+    },
+    "neglect_after_days": {
+      "type": "number",
+      "title": "Neglected task after (days)",
+      "description": "The session-start menu's third slot resurfaces the least recently touched open task once it is untouched this long.",
+      "default": 5
     }
   }
 }

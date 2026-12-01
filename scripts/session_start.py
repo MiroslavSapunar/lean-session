@@ -1,4 +1,4 @@
-"""SessionStart: load the previous handoff on startup/clear; warn on a cold resume."""
+"""SessionStart: task menu (or the previous handoff) on startup/clear; warn on a cold resume."""
 import sys
 import time
 from pathlib import Path
@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import common  # noqa: E402
 import context_scan  # noqa: E402
 import delegates  # noqa: E402
+import tasks_menu  # noqa: E402
 
 
 def main():
@@ -22,13 +23,30 @@ def main():
         max_age = float(common.option("handoff_max_age_days", 7)) * 86400
         text = latest.read_text() if latest.is_file() and latest.stat().st_size < 200_000 else ""
         fresh = text and time.time() - latest.stat().st_mtime < max_age
-        if fresh and not text.startswith("<!-- lean-session:" + str(sid) + " -->"):
+        fresh = fresh and not text.startswith("<!-- lean-session:" + str(sid) + " -->")
+        goal = next((l.split("**Goal:**", 1)[1].strip() for l in text.splitlines() if "**Goal:**" in l), "")
+        menu = tasks_menu.slots(cwd, float(common.option("neglect_after_days", 5))) if cwd else None
+        if menu is not None:
+            entries, open_n = menu
+            adhoc = (goal, latest.stat().st_mtime) if fresh and goal and goal != "(not set)" else None
+            msg = tasks_menu.render(entries, open_n, adhoc)
+            keys = {e["key"]: e["row"]["num"] for e in entries}
+            if adhoc:
+                keys["c"] = "adhoc"
+            if sid:
+                with common.locked(sid):
+                    sess = common.load_session(sid)
+                    sess["menu"] = keys
+                    sess["handoff_path"] = str(latest)
+                    common.save_session(sid, sess)
+            ctx.append(msg + "\n\nThe user already sees this menu; don't repeat it. A first reply of one "
+                       "key is mapped to its task by the hook.\n\n" + tasks_menu.RULES)
+        elif fresh:
             ctx.append(
                 "lean-session: handoff from the previous session in this project is below. "
                 "Before doing anything, state its goal and next step in one line and ask the user "
                 "to confirm or set a new goal for this session.\n\n" + text
             )
-            goal = next((l.split("**Goal:**", 1)[1].strip() for l in text.splitlines() if "**Goal:**" in l), "")
             if goal and goal != "(not set)" and sid:
                 with common.locked(sid):
                     sess = common.load_session(sid)

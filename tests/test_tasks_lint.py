@@ -28,7 +28,7 @@ def test_this_repo_is_clean():
 def test_parse_sections():
     with tempfile.TemporaryDirectory() as t:
         d = ws(t, ["| 001 | [A](tasks/001_c_a.md) | P1 | active | do it |", "| 002 | bare | P2 | ready | — |"],
-               {"001_c_a.md": "status: active · P1 · category: c"})
+               {"001_c_a.md": "category: c"})
         p = tasks_lint.parse(d)
         assert [r["num"] for r in p["rows"]] == ["001", "002"]
         assert p["rows"][0]["title"] == "A" and p["rows"][0]["file"] == "tasks/001_c_a.md"
@@ -48,23 +48,21 @@ def test_each_error_once():
         "| 006 | long | P2 | ready | " + "x" * 91 + " |",
         "| 007 | [Missing](tasks/007_c_m.md) | P2 | ready | — |",
         "| 008 | [Wrong](tasks/010_c_w.md) | P2 | ready | — |",
-        "| 011 | [Mismatch](tasks/011_c_h.md) | P2 | ready | — |",
         "| 012 | [Closed](tasks/DONE_012_c_d.md) | P2 | ready | — |",
         "| 013 | three | cells |",
     ]
-    files = {"001_c_a.md": "status: active · P1 · category: c",
-             "010_c_w.md": "status: ready · P2 · category: c",
-             "011_c_h.md": "status: blocked(001) · P2 · category: c",
-             "DONE_012_c_d.md": "status: done · P2 · category: c",
-             "014_c_orphan.md": "status: ready · P2 · category: c"}
+    files = {"001_c_a.md": "category: c",
+             "010_c_w.md": "category: c",
+             "DONE_012_c_d.md": "category: c",
+             "014_c_orphan.md": "category: c"}
     with tempfile.TemporaryDirectory() as t:
         d = ws(t, rows, files)
         errs = tasks_lint.lint(d)["errors"]
         for needle in ["duplicate number", "3 digits", "P1–P3", "unknown status", "closed status",
                        "Next is 91", "linked file missing", "does not match row", "links a closed file",
-                       "≠ row", "malformed row", "014_c_orphan.md has no row"]:
+                       "malformed row", "014_c_orphan.md has no row"]:
             assert sum(needle in e for e in errs) == 1, (needle, errs)
-        assert len(errs) == 12, errs
+        assert len(errs) == 11, errs
 
 
 def test_cap_is_warning_and_blocked_counts():
@@ -76,7 +74,7 @@ def test_cap_is_warning_and_blocked_counts():
 
 def test_next_number_counts_closed_and_files():
     with tempfile.TemporaryDirectory() as t:
-        d = ws(t, ["| 003 | a | P2 | ready | — |"], {"CANCEL_007_c_x.md": "status: cancelled · P2"})
+        d = ws(t, ["| 003 | a | P2 | ready | — |"], {"CANCEL_007_c_x.md": "category: c"})
         assert tasks_lint.next_number(d) == "010"  # closed list has 009
         (d / "TASKS.md").unlink()
         assert tasks_lint.next_number(d) == "008"

@@ -3,7 +3,8 @@
   python3 tasks_lint.py [--cwd DIR] [--json]    lint; exit 1 if any error
   python3 tasks_lint.py --next [--cwd DIR]      print the next free task number
 
-Errors must be 0 before a commit. Warnings (cap) are advice only.
+Status and priority live in the TASKS.md row only. Errors must be 0 before a commit;
+warnings (cap) are advice only.
 """
 import json
 import re
@@ -18,7 +19,6 @@ CLOSED_PREFIXES = ("DONE_", "CANCEL_", "CONSOLIDATE_")
 ROW = re.compile(r"^\|\s*(\d+)\s*\|(.*)\|\s*$")
 LINK = re.compile(r"^\[([^\]]+)\]\(([^)\s]+)\)$")
 FILE_NUM = re.compile(r"^(?:DONE_|CANCEL_|CONSOLIDATE_)?(\d{3})_")
-HEADER = re.compile(r"^status:\s*(\S+)\s*·\s*(P\d)\b")
 
 
 def valid_status(s):
@@ -75,14 +75,6 @@ def next_number(cwd):
     return "%03d" % (max(nums, default=0) + 1)
 
 
-def header(path):
-    for line in path.read_text().splitlines()[:5]:
-        m = HEADER.match(line.strip())
-        if m:
-            return {"status": m.group(1), "p": m.group(2)}
-    return None
-
-
 def lint(cwd):
     """→ {"errors": [str], "warnings": [str]}; no TASKS.md → one error."""
     cwd = Path(cwd)
@@ -118,13 +110,6 @@ def lint(cwd):
                 errors.append(where + " file number does not match row: " + r["file"])
             elif f.name.startswith(CLOSED_PREFIXES):
                 errors.append(where + " open row links a closed file: " + r["file"])
-            else:
-                h = header(f)
-                if not h:
-                    errors.append(where + " task file has no 'status: … · P<n>' header")
-                elif (h["status"], h["p"]) != (r["status"], r["p"]):
-                    errors.append(where + " file header %s/%s ≠ row %s/%s"
-                                  % (h["status"], h["p"], r["status"], r["p"]))
     for f in task_files(cwd):
         if not f.name.startswith(CLOSED_PREFIXES) and f.resolve() not in linked:
             errors.append("tasks/%s has no row in TASKS.md" % f.name)

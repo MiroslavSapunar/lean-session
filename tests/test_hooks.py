@@ -233,6 +233,130 @@ def test_codex_refresh_times_out_and_backs_off():
         assert cache.get("error") and not (Path(st) / "lean-session" / "codex_limits.refreshing").exists()
 
 
+TASKS_HEAD = "# p tasks\n| # | Task | P | Status | Next (one line) |\n|---|------|---|--------|-----------------|\n"
+
+
+def git(d, *args, when=None):
+    env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@t")
+    if when:
+        env["GIT_COMMITTER_DATE"] = env["GIT_AUTHOR_DATE"] = "@%d +0000" % when
+    subprocess.run(["git", "-C", str(d)] + list(args), check=True, capture_output=True, env=env)
+
+
+def task_repo(d):
+    """005 is P3 and last touched 30 days ago; 004 is blocked; 006 has no file."""
+    d = Path(d)
+    (d / "tasks").mkdir(parents=True)
+    old = time.time() - 30 * 86400
+    git(d, "init", "-q")
+    (d / "tasks" / "005_c_old.md").write_text("# old\ncategory: c\n")
+    (d / "TASKS.md").write_text(TASKS_HEAD + "| 005 | [Old](tasks/005_c_old.md) | P3 | ready | — |\n")
+    git(d, "add", "-A")
+    git(d, "commit", "-qm", "old", when=old)
+    for n, name in (("001", "a"), ("002", "b"), ("003", "c"), ("004", "d")):
+        (d / "tasks" / ("%s_c_%s.md" % (n, name))).write_text(
+            "# %s\ncategory: c\n\n## State / next step\nstate of %s\n\n## Spin-offs\n" % (name, n))
+    (d / "TASKS.md").write_text(TASKS_HEAD + "".join([
+        "| 001 | [A](tasks/001_c_a.md) | P1 | ready | first |\n",
+        "| 002 | [B](tasks/002_c_b.md) | P1 | active | second |\n",
+        "| 003 | [C](tasks/003_c_c.md) | P2 | ready | third |\n",
+        "| 004 | [D](tasks/004_c_d.md) | P1 | blocked(x) | — |\n",
+        "| 005 | [Old](tasks/005_c_old.md) | P3 | ready | — |\n",
+        "| 006 | no file | P2 | waiting-user | — |\n"]) + "\n## Ideas\n\n## Recently closed\n")
+    git(d, "add", "-A")
+    git(d, "commit", "-qm", "new")
+    return d
+
+
+def start(st, sid, cwd, source="startup"):
+    r = run("session_start.py", {"session_id": sid, "cwd": str(cwd), "source": source}, st)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def test_menu_slots_order_and_neglected():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        out = start(st, "m1", d)
+        lines = out["systemMessage"].splitlines()
+        assert lines[1].startswith("1   002 B · P1 · second"), lines  # active before ready
+        assert lines[2].startswith("2   001 A · P1 · first"), lines
+        assert lines[3].startswith("3   005 Old · P3 · untouched 30d") and "neglected" in lines[3], lines
+        assert "004" not in out["systemMessage"] and "006" not in out["systemMessage"]
+        assert "note: 6 open tasks" in out["systemMessage"]
+        assert "task rules" in out["hookSpecificOutput"]["additionalContext"]
+        assert json.loads(sess_path(st, "m1").read_text())["menu"] == {"1": "002", "2": "001", "3": "005"}
+
+
+def test_menu_third_slot_by_priority_when_nothing_neglected():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        r = run("session_start.py", {"session_id": "m2", "cwd": str(d), "source": "clear"}, st,
+                {"CLAUDE_PLUGIN_OPTION_NEGLECT_AFTER_DAYS": "60"})
+        lines = json.loads(r.stdout)["systemMessage"].splitlines()
+        assert lines[3].startswith("3   003 C · P2 · third") and "neglected" not in lines[3], lines
+
+
+def test_uncommitted_edit_counts_as_touched():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        with open(d / "tasks" / "005_c_old.md", "a") as f:
+            f.write("edit\n")
+        assert "neglected" not in start(st, "m3", d)["systemMessage"]
+
+
+def test_pick_key_sets_task_goal_and_loads_state():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        start(st, "m4", d)
+        before = (d / "TASKS.md").read_text()
+        r = run("prompt_submit.py", base("m4", str(d), prompt="1"), st)
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        sess = json.loads(sess_path(st, "m4").read_text())
+        assert sess["goal"] == d.name + "#002 — B" and sess["task"] == "002" and sess["task_next"] == "second"
+        assert "state of 002" in out["additionalContext"]
+        assert (d / "TASKS.md").read_text() == before  # picking never edits TASKS.md
+
+
+def test_free_text_with_menu_asks_to_match_tasks():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        start(st, "m5", d)
+        r = run("prompt_submit.py", base("m5", str(d), prompt="fix the tooltip font"), st)
+        out = json.loads(r.stdout)["hookSpecificOutput"]
+        assert "check TASKS.md" in out["additionalContext"]
+        assert "task" not in json.loads(sess_path(st, "m5").read_text())
+
+
+def test_menu_offers_c_for_fresh_handoff_and_c_continues_it():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        hd = Path(st) / "lean-session" / "handoffs" / str(d).strip("/").replace("/", "-")
+        hd.mkdir(parents=True)
+        (hd / "latest.md").write_text("<!-- lean-session:old -->\n# Session handoff\n\n- **Goal:** fix statusline\n")
+        out = start(st, "m6", d)
+        assert "c   continue: fix statusline" in out["systemMessage"], out
+        assert "confirm or set a new goal" not in out["hookSpecificOutput"]["additionalContext"]
+        r = run("prompt_submit.py", base("m6", str(d), prompt="c"), st)
+        assert json.loads(sess_path(st, "m6").read_text())["goal"] == "fix statusline"
+        assert "# Session handoff" in json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+def test_menu_without_git_uses_mtime():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = Path(w)
+        (d / "tasks").mkdir()
+        f = d / "tasks" / "001_c_a.md"
+        f.write_text("# a\n")
+        old = time.time() - 20 * 86400
+        os.utime(f, (old, old))
+        (d / "TASKS.md").write_text(TASKS_HEAD + "| 001 | [A](tasks/001_c_a.md) | P3 | ready | — |\n"
+                                    "| 002 | B | P1 | ready | — |\n| 003 | C | P1 | ready | — |\n")
+        msg = start(st, "m7", d)["systemMessage"]
+        assert "untouched 20d" in msg and "001" in msg.splitlines()[3], msg
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

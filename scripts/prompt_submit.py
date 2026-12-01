@@ -10,6 +10,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import common  # noqa: E402
 import handoff  # noqa: E402
+import tasks_lint  # noqa: E402
+import tasks_menu  # noqa: E402
 
 CONTINUE_WORDS = {"continue", "go", "go on", "next", "yes", "ok", "proceed", "resume", "seguir", "sigue", "dale"}
 
@@ -63,6 +65,35 @@ def cold_guard(data, sid, sess):
     return True
 
 
+def menu_pick(data, sess, prompt):
+    """First prompt against the session-start menu → (goal, context) or (None, context)."""
+    menu = sess.get("menu")
+    if not isinstance(menu, dict):
+        return None, ""
+    key = prompt.strip().lower()
+    cwd = data.get("cwd") or ""
+    if menu.get(key) == "adhoc":
+        try:
+            text = Path(sess.get("handoff_path") or "").read_text()
+        except Exception:
+            return None, ""
+        goal = next((l.split("**Goal:**", 1)[1].strip() for l in text.splitlines() if "**Goal:**" in l), "")
+        return goal or None, "lean-session: continuing the ad-hoc handoff below.\n\n" + text
+    if key in menu:
+        row = next((r for r in (tasks_lint.parse(cwd) or {}).get("rows", []) if r["num"] == menu[key]), None)
+        if row:
+            sess["task"] = row["num"]
+            sess["task_next"] = row["next"]
+            ref = Path(cwd).name or "task"
+            ctx = "lean-session: working on task {} ({}).".format(row["num"], row["file"] or "no task file yet")
+            state = tasks_menu.state_section(Path(cwd) / row["file"]) if row["file"] else ""
+            if state:
+                ctx += " Its State / next step:\n" + state
+            return "{}#{} — {}".format(ref, row["num"], row["title"]), ctx
+    return None, ("lean-session: check TASKS.md — if this goal matches an open task or idea, "
+                  "say which in one line.")
+
+
 def goal_step(data, sid, sess):
     prompt = (data.get("prompt") or "").strip()
     if not prompt or prompt.startswith("/"):
@@ -70,8 +101,11 @@ def goal_step(data, sid, sess):
     out = {}
     if not sess.get("goal"):
         first = next((l.strip() for l in prompt.splitlines() if l.strip()), "")
+        picked, pick_ctx = menu_pick(data, sess, prompt)
         inherited = sess.get("pending_goal")
-        if inherited and (len(prompt.split()) <= 3 or first.lower().strip(".! ") in CONTINUE_WORDS):
+        if picked:
+            goal = picked
+        elif inherited and (len(prompt.split()) <= 3 or first.lower().strip(".! ") in CONTINUE_WORDS):
             goal = inherited
         else:
             goal = goal_text(prompt)
@@ -85,7 +119,7 @@ def goal_step(data, sid, sess):
                 "lean-session: session goal = \"{}\". Keep this session to that goal. "
                 "If a later request falls outside it, say so briefly and suggest finishing "
                 "with a handoff and a fresh session.".format(goal)
-            ),
+            ) + ("\n\n" + pick_ctx if pick_ctx else ""),
             "sessionTitle": goal[:60],
         }
         return out
@@ -93,7 +127,7 @@ def goal_step(data, sid, sess):
     common.save_session(sid, sess)
     n = int(common.option("drift_every_n", 5))
     if n > 0 and sess["prompts"] % n == 0:
-        verdict = common.run_haiku(DRIFT_PROMPT.format(goal=sess["goal"], prompt=prompt[:2000]), timeout=25)
+        verdict = common.run_haiku(DRIFT_PROMPT.format(goal=sess["goal"] + (" (next: " + sess["task_next"] + ")" if sess.get("task_next") else ""), prompt=prompt[:2000]), timeout=25)
         if verdict and verdict.upper().startswith("OUT"):
             reason = verdict.split(":", 1)[-1].strip()
             out = {

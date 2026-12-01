@@ -1,7 +1,7 @@
 # lean-session tasks
 | # | Task | P | Status | Next (one line) |
 |---|------|---|--------|-----------------|
-| 001 | [M5 task workflow](tasks/001_tooling_m5-task-workflow.md) | P1 | ready | step 2: staleness + session-start menu + goal mapping |
+| 001 | [M5 task workflow](tasks/001_tooling_m5-task-workflow.md) | P1 | ready | step 3: task-keyed handoffs, clearing, goal done |
 
 ## Ideas
 - (a) effort/model routing from the cost log (from README, needs ~1 week of costs.jsonl)

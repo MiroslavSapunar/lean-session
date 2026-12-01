@@ -1,5 +1,5 @@
 # lean-session#001 — M5 task workflow
-status: ready · P1 · category: tooling
+category: tooling
 Depends: — · Blocks: —
 
 ## Goal
@@ -21,6 +21,7 @@ The plugin carries the whole work-tracking loop so no user-level `save-session` 
 - Task State / next step = curated, in git, persists. Handoff = mechanical, machine-local, ephemeral. No content copied between them. (Claude)
 - Plugin owns mechanics (format, menu, cap, nudges, lint); project `CLAUDE.md` owns domain rules (categories, Codex run naming, cross-workspace contracts). (Claude)
 - Neglected = untouched ≥ 5d (`neglect_after_days`), a suggestion slot, not a rule. (user)
+- Status and P live in the `TASKS.md` row only; the task file header keeps `category` (+ `Depends`). (user)
 - Picking a task never edits `TASKS.md`; status → `active` at the first checkpoint. (user)
 - Gate A accepted: one ad-hoc handoff per project · `latest.md`/per-sid copies dropped · migrated tasks start P2 · non-git staleness = file mtime · WSL domain rules move to modding `CLAUDE.md`s (WSL session). (user)
 - Migration = once-per-project-per-version setup check; Claude converts, lint verifies; no migration script. (user)
@@ -43,7 +44,7 @@ The plugin carries the whole work-tracking loop so no user-level `save-session` 
 ## Recently closed
 - 013 log review script — done
 ```
-- Task file template = the WSL skill's (Goal, Context, Decisions, Plan, Acceptance, State / next step, Spin-offs), header `status: … · P<n> · category: …`.
+- Task file template = the WSL skill's (Goal, Context, Decisions, Plan, Acceptance, State / next step, Spin-offs), header `category: …` (+ `Depends:`); status and P live in the row only.
 - Numbering: NNN per project, never reused (highest existing incl. DONE_/CANCEL_/CONSOLIDATE_ + 1).
 - Status: `ready`, `active`, `waiting-user`, `blocked(<ref>)`, `done`, `cancelled`, `consolidated`. Closing = `git mv` to `DONE_`/`CANCEL_`/`CONSOLIDATE_` prefix, row → Recently closed (keep 10).
 - Next cell ≤ 90 chars; no dates anywhere (git is the record).
@@ -95,7 +96,7 @@ No argument → AskUserQuestion picker (same slots as the menu, max 4 options). 
 - Sweep nudge: piggybacks the `review_every_days` startup line ("review due: context-review + tasks sweep").
 
 ### Migration + setup check (`session_start.py`, no script)
-Runs once per project per plugin version (marker in plugin state). Legacy `tasks/INDEX.md` without `TASKS.md` → one context instruction: Claude converts after user OK (Idea cell → Next, add `P2`, `Depends` into file header, Ideas + Recently closed copied, `INDEX.md` removed, headers gain `P<n>`), then `tasks_lint` must pass and Claude says "re-rank now". Soft checks (rows without P, over cap) → one line, never auto-fixed. No silent edits.
+Runs once per project per plugin version (marker in plugin state). Legacy `tasks/INDEX.md` without `TASKS.md` → one context instruction: Claude converts after user OK (Idea cell → Next, add `P2`, `Depends` into file header, status/P stripped from headers, Ideas + Recently closed copied, `INDEX.md` removed), then `tasks_lint` must pass and Claude says "re-rank now". Soft checks (rows without P, over cap) → one line, never auto-fixed. No silent edits.
 
 ### Retire
 - This machine: delete `~/.claude/skills/save-session/`. WSL: delete `~/.claude/skills/tasks/` after migration; move its domain rules (categories, Codex run naming, cross-workspace) into the modding repos' `CLAUDE.md`.
@@ -116,7 +117,7 @@ Runs once per project per plugin version (marker in plugin state). Legacy `tasks
 - A WSL workspace migrated with no lost rows; menu works there.
 
 ## State / next step
-Steps 0–1 done: `tasks_lint.py` (parse, lint, `--next`) + `tests/test_tasks_lint.py`; repo lints clean. Next: step 2 — staleness + session-start menu + goal mapping, reusing `tasks_lint.parse`.
+Steps 0–2 done: `tasks_menu.py` (staleness, slots, render) wired into `session_start`/`prompt_submit`; `c` reads `latest.md` until step 3. Next: step 3 — task-keyed handoffs, clearing, `goal done`; drop the old "confirm goal" text.
 
 ## Spin-offs
 - —
