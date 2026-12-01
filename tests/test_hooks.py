@@ -286,6 +286,7 @@ def test_menu_slots_order_and_neglected():
         assert "004" not in out["systemMessage"] and "006" not in out["systemMessage"]
         assert "note: 6 open tasks" in out["systemMessage"]
         assert "task rules" in out["hookSpecificOutput"]["additionalContext"]
+        assert str(SCRIPTS / "tasks_lint.py") in out["hookSpecificOutput"]["additionalContext"]
         assert json.loads(sess_path(st, "m1").read_text())["menu"] == {"1": "002", "2": "001", "3": "005"}
 
 

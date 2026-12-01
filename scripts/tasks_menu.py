@@ -20,7 +20,8 @@ RULES = (
     "plan step) → overwrite the task's State / next step and its TASKS.md Next cell (≤ 90 chars). "
     "Set the row's status to active at the first checkpoint.\n"
     "- One task = one actionable change; investigate/apply/test are plan steps, not tasks.\n"
-    "- Status and priority live only in the TASKS.md row. Run scripts/tasks_lint.py before committing task files."
+    "- Status and priority live only in the TASKS.md row. Before committing task files run: "
+    "python3 " + str(Path(__file__).resolve().with_name("tasks_lint.py")) + " --cwd <project root>"
 )
 
 
@@ -110,11 +111,15 @@ def age(seconds):
     return "%dh" % h if h else "%dm" % max(1, int(seconds // 60))
 
 
+def clip(text, n):
+    return text if len(text) <= n else text[:n - 1].rsplit(" ", 1)[0] + "…"
+
+
 def render(entries, open_count, adhoc=None, fresh=()):
     """adhoc = (goal, mtime) of a fresh ad-hoc handoff; fresh = task numbers with a fresh handoff."""
     lines = ["lean-session tasks — reply with a key:"]
     if adhoc:
-        lines.append("c   continue: %s  (ad-hoc handoff, %s ago)" % (adhoc[0][:60], age(time.time() - adhoc[1])))
+        lines.append("c   continue: %s  (ad-hoc handoff, %s ago)" % (clip(adhoc[0], 60), age(time.time() - adhoc[1])))
     for e in entries:
         r = e["row"]
         mark = "↺" if r["num"] in fresh else " "
@@ -122,7 +127,7 @@ def render(entries, open_count, adhoc=None, fresh=()):
         if e["neglected"]:
             parts.append("untouched %s" % age(time.time() - e["touched"]))
         elif r["next"]:
-            parts.append(r["next"] if len(r["next"]) <= 50 else r["next"][:49].rsplit(" ", 1)[0] + "…")
+            parts.append(clip(r["next"], 50))
         line = " · ".join(parts)
         lines.append(line + ("   ← neglected" if e["neglected"] else ""))
     lines.append("    or type a new goal")
