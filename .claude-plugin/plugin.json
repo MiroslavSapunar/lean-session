@@ -1,7 +1,7 @@
 {
   "name": "lean-session",
-  "version": "0.2.1",
-  "description": "Token-frugal sessions: cold-cache guard, one goal per session with rolling handoff, usage gauge, memory review, local LLM delegation.",
+  "version": "0.3.0",
+  "description": "Token-frugal sessions: cold-cache guard, per-project tasks with a session-start menu, one goal per session with rolling handoff, usage gauge, memory review, local LLM delegation.",
   "author": {
     "name": "Miroslav Sapunar"
   },
