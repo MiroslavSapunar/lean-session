@@ -7,7 +7,28 @@ sys.path.insert(0, str(Path(__file__).parent))
 import common  # noqa: E402
 import context_scan  # noqa: E402
 import delegates  # noqa: E402
+import tasks_lint  # noqa: E402
 import tasks_menu  # noqa: E402
+
+
+def tidy(d, data_tasks):
+    """Legacy latest.md → adhoc.md; drop per-sid copies; drop handoffs of closed or missing tasks."""
+    if not d.is_dir():
+        return
+    legacy = d / "latest.md"
+    if legacy.is_file() and not (d / "adhoc.md").exists():
+        legacy.rename(d / "adhoc.md")
+    open_nums = None
+    if data_tasks is not None:
+        open_nums = {r["num"] for r in data_tasks["rows"] if tasks_lint.is_open(r["status"])}
+    for p in d.glob("*.md"):
+        if p.name == "adhoc.md":
+            continue
+        if p.name.startswith("task-"):
+            if open_nums is not None and p.stem[5:] not in open_nums:
+                p.unlink()
+        else:
+            p.unlink()
 
 
 def main():
@@ -19,17 +40,21 @@ def main():
     msg = None
 
     if source in ("startup", "clear"):
-        latest = common.handoff_dir(cwd) / "latest.md"
         max_age = float(common.option("handoff_max_age_days", 7)) * 86400
+        data_tasks = tasks_lint.parse(cwd) if cwd else None
+        tidy(common.handoff_dir(cwd), data_tasks)
+        latest = common.handoff_path(cwd)
         text = latest.read_text() if latest.is_file() and latest.stat().st_size < 200_000 else ""
         fresh = text and time.time() - latest.stat().st_mtime < max_age
         fresh = fresh and not text.startswith("<!-- lean-session:" + str(sid) + " -->")
-        goal = next((l.split("**Goal:**", 1)[1].strip() for l in text.splitlines() if "**Goal:**" in l), "")
+        goal = common.handoff_goal(text)
         menu = tasks_menu.slots(cwd, float(common.option("neglect_after_days", 5))) if cwd else None
         if menu is not None:
             entries, open_n = menu
             adhoc = (goal, latest.stat().st_mtime) if fresh and goal and goal != "(not set)" else None
-            msg = tasks_menu.render(entries, open_n, adhoc)
+            ticks = {p.stem[5:] for p in common.handoff_dir(cwd).glob("task-*.md")
+                     if time.time() - p.stat().st_mtime < max_age}
+            msg = tasks_menu.render(entries, open_n, adhoc, ticks)
             keys = {e["key"]: e["row"]["num"] for e in entries}
             if adhoc:
                 keys["c"] = "adhoc"

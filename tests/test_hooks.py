@@ -53,10 +53,11 @@ def test_warm_cache_passes():
 def test_cold_cache_blocks_once_then_passes_and_writes_handoff():
     with tempfile.TemporaryDirectory() as st:
         write_status(st, "s3", time.time() - 120)
+        sess_path(st, "s3").write_text(json.dumps({"goal": "g"}))
         r = run("prompt_submit.py", base("s3", st), st, {"PATH": "/nonexistent"})
         assert r.returncode == 2
         assert "expired 2m ago" in r.stderr and "≈$" in r.stderr
-        handoffs = list((Path(st) / "lean-session" / "handoffs").rglob("latest.md"))
+        handoffs = list((Path(st) / "lean-session" / "handoffs").rglob("adhoc.md"))
         assert handoffs and "# Session handoff" in handoffs[0].read_text()
         assert run("prompt_submit.py", base("s3", st), st).returncode == 0  # override: resend passes
 
@@ -333,7 +334,7 @@ def test_free_text_with_menu_asks_to_match_tasks():
 def test_menu_offers_c_for_fresh_handoff_and_c_continues_it():
     with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
         d = task_repo(w)
-        hd = Path(st) / "lean-session" / "handoffs" / str(d).strip("/").replace("/", "-")
+        hd = hdir(st, d)
         hd.mkdir(parents=True)
         (hd / "latest.md").write_text("<!-- lean-session:old -->\n# Session handoff\n\n- **Goal:** fix statusline\n")
         out = start(st, "m6", d)
@@ -356,6 +357,63 @@ def test_menu_without_git_uses_mtime():
                                     "| 002 | B | P1 | ready | — |\n| 003 | C | P1 | ready | — |\n")
         msg = start(st, "m7", d)["systemMessage"]
         assert "untouched 20d" in msg and "001" in msg.splitlines()[3], msg
+
+
+def hdir(st, d):
+    import re
+    return Path(st) / "lean-session" / "handoffs" / re.sub(r"[^A-Za-z0-9]+", "-", os.path.abspath(d)).strip("-")
+
+
+def stop(st, sid, cwd):
+    r = run("handoff.py", {"session_id": sid, "cwd": str(cwd), "transcript_path": str(FIXTURE)}, st)
+    assert r.returncode == 0, r.stderr
+
+
+def test_task_session_writes_task_handoff_and_menu_marks_it():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        start(st, "h1", d)
+        run("prompt_submit.py", base("h1", str(d), prompt="2"), st)
+        stop(st, "h1", d)
+        assert (hdir(st, d) / "task-001.md").is_file() and not (hdir(st, d) / "adhoc.md").exists()
+        msg = start(st, "h2", d, "clear")["systemMessage"]
+        assert "2 ↺ 001 A" in msg and "c   continue" not in msg, msg
+        r = run("prompt_submit.py", base("h2", str(d), prompt="2"), st)
+        assert "handoff from its previous session" in json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+def test_no_goal_writes_no_handoff():
+    with tempfile.TemporaryDirectory() as st:
+        stop(st, "h3", st)
+        assert not hdir(st, st).exists() or not list(hdir(st, st).glob("*.md"))
+
+
+def test_goal_done_deletes_handoff_and_stops_rewriting():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        start(st, "h4", d)
+        run("prompt_submit.py", base("h4", str(d), prompt="1"), st)
+        stop(st, "h4", d)
+        f = hdir(st, d) / "task-002.md"
+        assert f.is_file()
+        env = dict(os.environ, XDG_STATE_HOME=st)
+        out = subprocess.run([sys.executable, str(SCRIPTS / "handoff.py"), "--done", "h4", str(d)],
+                             capture_output=True, text=True, env=env).stdout
+        assert "task-002.md removed" in out and not f.exists()
+        stop(st, "h4", d)
+        assert not f.exists()
+
+
+def test_session_start_tidies_handoffs():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        d = task_repo(w)
+        h = hdir(st, d)
+        h.mkdir(parents=True)
+        for name in ("latest.md", "some-sid.md", "task-002.md", "task-009.md"):
+            (h / name).write_text("<!-- lean-session:x -->\n- **Goal:** g " + name + "\n")
+        start(st, "h5", d)
+        assert sorted(p.name for p in h.glob("*.md")) == ["adhoc.md", "task-002.md"]
+        assert "latest.md" in (h / "adhoc.md").read_text()
 
 
 if __name__ == "__main__":

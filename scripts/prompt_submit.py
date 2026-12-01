@@ -5,6 +5,7 @@ One entry point so the order is fixed: a blocked prompt never counts toward the 
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -58,9 +59,10 @@ def cold_guard(data, sid, sess):
         cost += "."
     sys.stderr.write(
         "lean-session: prompt cache expired {}m ago.{}\n"
-        "Handoff written: {}\n"
+        "{}\n"
         "→ /clear to start fresh (the handoff is loaded automatically), "
-        "or press ↑ and resend to continue this session anyway.\n".format(mins, cost, path)
+        "or press ↑ and resend to continue this session anyway.\n".format(
+            mins, cost, "Handoff written: {}".format(path) if path else "No handoff (goal done).")
     )
     return True
 
@@ -77,7 +79,7 @@ def menu_pick(data, sess, prompt):
             text = Path(sess.get("handoff_path") or "").read_text()
         except Exception:
             return None, ""
-        goal = next((l.split("**Goal:**", 1)[1].strip() for l in text.splitlines() if "**Goal:**" in l), "")
+        goal = common.handoff_goal(text)
         return goal or None, "lean-session: continuing the ad-hoc handoff below.\n\n" + text
     if key in menu:
         row = next((r for r in (tasks_lint.parse(cwd) or {}).get("rows", []) if r["num"] == menu[key]), None)
@@ -89,6 +91,10 @@ def menu_pick(data, sess, prompt):
             state = tasks_menu.state_section(Path(cwd) / row["file"]) if row["file"] else ""
             if state:
                 ctx += " Its State / next step:\n" + state
+            hp = common.handoff_path(cwd, row["num"])
+            max_age = float(common.option("handoff_max_age_days", 7)) * 86400
+            if hp.is_file() and time.time() - hp.stat().st_mtime < max_age:
+                ctx += "\n\nThis task's handoff from its previous session (mechanical, may be stale vs the task file):\n\n" + hp.read_text()[:200_000]
             return "{}#{} — {}".format(ref, row["num"], row["title"]), ctx
     return None, ("lean-session: check TASKS.md — if this goal matches an open task or idea, "
                   "say which in one line.")

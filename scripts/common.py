@@ -129,6 +129,15 @@ def handoff_dir(cwd):
     return STATE / "handoffs" / project_slug(cwd)
 
 
+def handoff_path(cwd, task=None):
+    """One handoff per task (task-NNN.md), plus one ad-hoc handoff per project."""
+    return handoff_dir(cwd) / ("task-%s.md" % task if task else "adhoc.md")
+
+
+def handoff_goal(text):
+    return next((l.split("**Goal:**", 1)[1].strip() for l in text.splitlines() if "**Goal:**" in l), "")
+
+
 def to_epoch(value):
     """Accept epoch seconds/ms or an ISO-8601 string."""
     if value is None:

@@ -117,7 +117,7 @@ Runs once per project per plugin version (marker in plugin state). Legacy `tasks
 - A WSL workspace migrated with no lost rows; menu works there.
 
 ## State / next step
-Steps 0–2 done: `tasks_menu.py` (staleness, slots, render) wired into `session_start`/`prompt_submit`; `c` reads `latest.md` until step 3. Next: step 3 — task-keyed handoffs, clearing, `goal done`; drop the old "confirm goal" text.
+Steps 0–3 done: handoffs are `task-NNN.md`/`adhoc.md`, `↺` in the menu, session-start tidy (legacy `latest.md` → `adhoc.md`), `/lean-session:goal done`. Next: live check in task-menu-demo, then step 4 — Stop nudge, `tasks` skill, sweep nudge, no-TASKS.md line.
 
 ## Spin-offs
 - —

@@ -2,6 +2,9 @@
 
 Stop hook (default): write handoff mechanically from the transcript, zero tokens.
 --summarize <session_id> <transcript> <cwd>: append a Haiku summary (detached run).
+--done <session_id> <cwd>: goal reached; delete this session's handoff, stop rewriting it.
+
+Path: handoffs/<project>/task-NNN.md when the session works on a task, else adhoc.md.
 """
 import json
 import sys
@@ -27,7 +30,10 @@ No preamble.
 
 
 def write(sid, transcript_path, cwd, last_message=None, sess=None):
+    """→ path written, or None (goal done, or no goal and no task: nothing worth handing off)."""
     sess = sess if sess is not None else common.load_session(sid)
+    if sess.get("done") or not (sess.get("goal") or sess.get("task")):
+        return None
     info = transcript.parse(transcript_path) if transcript_path else {}
     last = last_message or info.get("last_assistant") or ""
     lines = [
@@ -49,11 +55,9 @@ def write(sid, transcript_path, cwd, last_message=None, sess=None):
     if last:
         lines += ["## Last answer (trimmed)", last[:1500].strip(), ""]
     text = "\n".join(lines)
-    d = common.handoff_dir(cwd)
-    d.mkdir(parents=True, exist_ok=True)
-    path = d / (sid + ".md")
+    path = common.handoff_path(cwd, sess.get("task"))
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
-    (d / "latest.md").write_text(text)
     return path
 
 
@@ -89,19 +93,32 @@ def summarize(sid, transcript_path, cwd):
     out = common.run_haiku(SUMMARY_PROMPT.format(goal=sess.get("goal") or "(not set)", tail=tail), timeout=90)
     if not out:
         return
-    d = common.handoff_dir(cwd)
     with common.locked(sid):
-        for name in (sid + ".md", "latest.md"):
-            p = d / name
-            if p.exists() and p.read_text().startswith("<!-- lean-session:" + sid + " -->"):
-                body = p.read_text()
-                head, sep, rest = body.partition("\n\n")
-                p.write_text(head + sep + "## Summary\n" + out.strip() + "\n\n" + rest)
+        sess = common.load_session(sid)
+        p = common.handoff_path(cwd, sess.get("task"))
+        if not sess.get("done") and p.exists() and p.read_text().startswith("<!-- lean-session:" + sid + " -->"):
+            body = p.read_text()
+            head, sep, rest = body.partition("\n\n")
+            p.write_text(head + sep + "## Summary\n" + out.strip() + "\n\n" + rest)
+
+
+def done(sid, cwd):
+    with common.locked(sid):
+        sess = common.load_session(sid)
+        sess["done"] = True
+        common.save_session(sid, sess)
+    p = common.handoff_path(cwd, sess.get("task"))
+    if p.exists():
+        p.unlink()
+    print("lean-session: goal done; handoff %s removed" % p.name)
 
 
 def main():
     if len(sys.argv) >= 5 and sys.argv[1] == "--summarize":
         summarize(sys.argv[2], sys.argv[3], sys.argv[4])
+        return
+    if len(sys.argv) >= 4 and sys.argv[1] == "--done":
+        done(sys.argv[2], sys.argv[3])
         return
     data = common.read_input()
     sid = data.get("session_id")

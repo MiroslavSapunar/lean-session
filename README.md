@@ -62,7 +62,7 @@ Drop a `delegates/<name>.json` next to `codex.json` (detect command, version reg
 ## Where things live
 
 - State and handoffs: `${XDG_STATE_HOME:-~/.local/state}/lean-session/` (machine-local, never in repos).
-- Latest handoff for a project: `handoffs/<project-path-slug>/latest.md`.
+- Handoffs: `handoffs/<project-path-slug>/task-NNN.md` per task, `adhoc.md` otherwise; `/lean-session:goal done` deletes it.
 - Per-turn cost log: `costs.jsonl`. Codex limits cache: `codex_limits.json` (refreshed every 10 min via `codex app-server`).
 - Options (`/plugin` → lean-session → configure): `drift_every_n` (5, 0 = off), `handoff_max_age_days` (7), `review_every_days` (14, 0 = off), `neglect_after_days` (5).
 
