@@ -23,6 +23,8 @@ RULES = (
     "plan step) → overwrite the task's State / next step and its TASKS.md Next cell (≤ 90 chars). "
     "Set the row's status to active at the first checkpoint.\n"
     "- One task = one actionable change; investigate/apply/test are plan steps, not tasks.\n"
+    "- New task files and TASKS.md follow the templates in " + str(Path(__file__).resolve().parent.parent / "templates")
+    + " (shape and section meaning; lint checks it).\n"
     "- Status and priority live only in the TASKS.md row. Before committing task files run: "
     "python3 " + str(Path(__file__).resolve().with_name("tasks_lint.py")) + " --cwd <project root>"
 )

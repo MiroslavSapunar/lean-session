@@ -3,8 +3,9 @@
   python3 tasks_lint.py [--cwd DIR] [--json]    lint; exit 1 if any error
   python3 tasks_lint.py --next [--cwd DIR]      print the next free task number
 
-Status and priority live in the TASKS.md row only. Errors must be 0 before a commit;
-warnings (cap) are advice only.
+Status and priority live in the TASKS.md row only. Open task files follow templates/task.md
+(title line, category line, required sections in order). Errors must be 0 before a commit;
+warnings (cap, Ideas line format) are advice only.
 """
 import json
 import re
@@ -19,6 +20,8 @@ CLOSED_PREFIXES = ("DONE_", "CANCEL_", "CONSOLIDATE_")
 ROW = re.compile(r"^\|\s*(\d+)\s*\|(.*)\|\s*$")
 LINK = re.compile(r"^\[([^\]]+)\]\(([^)\s]+)\)$")
 FILE_NUM = re.compile(r"^(?:DONE_|CANCEL_|CONSOLIDATE_)?(\d{3})_")
+SECTIONS = ("Goal", "Context", "Decisions", "Plan", "Acceptance", "State / next step", "Spin-offs")
+IDEA = re.compile(r"^[\w/-]+: \S")
 
 
 def valid_status(s):
@@ -75,6 +78,23 @@ def next_number(cwd):
     return "%03d" % (max(nums, default=0) + 1)
 
 
+def file_shape(f, num):
+    """Open task file vs templates/task.md → list of problems (title, category, sections in order)."""
+    lines = f.read_text().splitlines()
+    out = []
+    if not lines or not re.match(r"^# \S+#%s — \S" % num, lines[0]):
+        out.append("first line must be '# <project>#%s — <title>'" % num)
+    if len(lines) < 2 or not re.match(r"^category: \S+( · Depends: \S.*)?$", lines[1]):
+        out.append("second line must be 'category: <c>' (+ ' · Depends: <NNN>')")
+    heads = [l[3:].strip() for l in lines if l.startswith("## ")]
+    missing = [s for s in SECTIONS if s not in heads]
+    if missing:
+        out.append("missing sections: " + ", ".join(missing))
+    elif [h for h in heads if h in SECTIONS] != list(SECTIONS):
+        out.append("sections out of order (want: " + ", ".join(SECTIONS) + ")")
+    return out
+
+
 def lint(cwd):
     """→ {"errors": [str], "warnings": [str]}; no TASKS.md → one error."""
     cwd = Path(cwd)
@@ -110,9 +130,14 @@ def lint(cwd):
                 errors.append(where + " file number does not match row: " + r["file"])
             elif f.name.startswith(CLOSED_PREFIXES):
                 errors.append(where + " open row links a closed file: " + r["file"])
+            else:
+                errors += ["%s %s" % (r["file"], e) for e in file_shape(f, r["num"])]
     for f in task_files(cwd):
         if not f.name.startswith(CLOSED_PREFIXES) and f.resolve() not in linked:
             errors.append("tasks/%s has no row in TASKS.md" % f.name)
+    for idea in data["ideas"]:
+        if not IDEA.match(idea):
+            warnings.append("Ideas line not '<category>: <idea>': " + idea[:50])
     open_n = sum(1 for r in data["rows"] if is_open(r["status"]))
     if open_n > WIP_CAP:
         warnings.append("%d open tasks (recommended cap %d)" % (open_n, WIP_CAP))

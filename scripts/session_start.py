@@ -31,16 +31,55 @@ def tidy(d, data_tasks):
             p.unlink()
 
 
-def first_visit(cwd):
-    """True the first time a project without TASKS.md is seen (the hint shows once)."""
-    path = common.STATE / "tasks_hint.json"
+MIGRATE = (
+    "lean-session: this project has a legacy tasks/INDEX.md and no TASKS.md. Offer the migration in one "
+    "line; act only on the user's OK. Then: read {t}/TASKS.md and {t}/task.md and convert to that shape — "
+    "one TASKS.md row per open task (its Idea/next cell → Next, ≤ 90 chars; status kept; P2 for all), "
+    "Ideas and Recently closed copied; in each open task file move Depends into the category line, strip "
+    "status/priority from the header, and add any missing template section (body `—`); git rm tasks/INDEX.md. "
+    "Run python3 {lint} --cwd <project root> until 0 errors, then tell the user: re-rank now — every task "
+    "starts at P2."
+)
+
+
+def plugin_version():
+    try:
+        return common._read_json(Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json").get("version", "?")
+    except Exception:
+        return "?"
+
+
+def setup_check(cwd):
+    """Once per project per plugin version → (context or None, user note or None). Marker: setup.json."""
+    path = common.STATE / "setup.json"
     seen = common._read_json(path)
-    slug = common.project_slug(cwd)
-    if slug in seen:
-        return False
-    seen[slug] = int(time.time())
+    old = common.STATE / "tasks_hint.json"  # pre-setup.json marker: projects that saw the no-TASKS hint
+    for s in common._read_json(old) if old.is_file() else ():
+        seen.setdefault(s, "")
+    slug, ver = common.project_slug(cwd), plugin_version()
+    prev = seen.get(slug)
+    if prev == ver and not old.is_file():
+        return None, None
+    seen[slug] = ver
     common._write_json(path, seen)
-    return True
+    if old.is_file():
+        old.unlink()
+    if prev == ver:
+        return None, None
+    root = Path(cwd)
+    if not (root / "TASKS.md").is_file():
+        if (root / "tasks" / "INDEX.md").is_file():
+            here = Path(__file__).resolve().parent
+            return (MIGRATE.format(t=here.parent / "templates", lint=here / "tasks_lint.py"),
+                    "lean-session: legacy tasks/INDEX.md here — Claude will offer to migrate it to TASKS.md")
+        if prev is None:
+            return None, "lean-session: no TASKS.md here — /lean-session:tasks add to start one"
+        return None, None
+    r = tasks_lint.lint(root)
+    if r["errors"] or r["warnings"]:
+        return None, "lean-session: tasks lint: %d errors, %d warnings — /lean-session:tasks lint" % (
+            len(r["errors"]), len(r["warnings"]))
+    return None, None
 
 
 def main():
@@ -108,8 +147,12 @@ def main():
     if source == "startup" and context_scan.due(float(common.option("review_every_days", 14))):
         notes.append("lean-session: review due → /lean-session:context-review"
                      + (" + /lean-session:tasks sweep" if cwd and (Path(cwd) / "TASKS.md").is_file() else ""))
-    if source == "startup" and cwd and not (Path(cwd) / "TASKS.md").is_file() and first_visit(cwd):
-        notes.append("lean-session: no TASKS.md here — /lean-session:tasks add to start one")
+    if source == "startup" and cwd:
+        extra, note = setup_check(cwd)
+        if extra:
+            ctx.append(extra)
+        if note:
+            notes.append(note)
     msg = "\n".join(notes) or None
 
     payload = {}

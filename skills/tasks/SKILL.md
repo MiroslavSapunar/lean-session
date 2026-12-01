@@ -8,21 +8,9 @@ Scripts: `P="${CLAUDE_PLUGIN_ROOT}/scripts"` (if not expanded, take `installPath
 
 ## Format (single source)
 
-`TASKS.md` is the list only; every detail lives in the task file.
-```markdown
-# <project> tasks
-| # | Task | P | Status | Next (one line) |
-|---|------|---|--------|-----------------|
-| 014 | [Samnite War](tasks/014_script_samnite-war.md) | P1 | active | wire the war trigger (step 3) |
-| 015 | tooltip font size | P2 | ready | — |
-
-## Ideas
-- <category>: <idea> (from <where>)
-
-## Recently closed
-- 013 log review script — done
-```
-- Task file `tasks/NNN_<category>_<slug>.md`: `# <project>#NNN — <title>`, then `category: <c>` (+ ` · Depends: <NNN>`), then sections Goal, Context, Decisions, Plan, Acceptance, State / next step, Spin-offs. A row without a file is fine until the task has detail.
+`TASKS.md` is the list only; every detail lives in the task file. The templates are the format — read them before creating or migrating either file, and copy their shape exactly:
+- `${CLAUDE_PLUGIN_ROOT}/templates/TASKS.md` — table, Ideas, Recently closed.
+- `${CLAUDE_PLUGIN_ROOT}/templates/task.md` — `tasks/NNN_<category>_<slug>.md`: title line, `category:` line, then Goal, Context, Decisions, Plan, Acceptance, State / next step, Spin-offs in that order. Each `<…>` placeholder says what goes in the section; replace it, never leave it. Extra sections (e.g. Spec) may sit between them. A row without a file is fine until the task has detail.
 - Status and priority live **only in the row**. Priority `P1`–`P3`, no manual ordering. Status: `ready`, `active`, `waiting-user`, `blocked(<ref>)`; closed = `done`, `cancelled`, `consolidated`.
 - Numbers never reused: `python3 "$P/tasks_lint.py" --next --cwd <root>`.
 - Next cell ≤ 90 chars. No dates anywhere — git is the record.
@@ -35,7 +23,7 @@ Scripts: `P="${CLAUDE_PLUGIN_ROOT}/scripts"` (if not expanded, take `installPath
 - **add <title>** — ask only what's missing (category, P). Number from `--next`. Create the row (status `ready`, Next = first step) and, if there is detail, the task file from the template. No `TASKS.md` yet → create it with the header above. Check the cap.
 - **close <NNN> done|cancel|consolidate <into>** — `git mv` the file to `DONE_`/`CANCEL_`/`CONSOLIDATE_<NNN>_…` (plain `mv` outside git); for consolidate, append a pointer line to the target task's Decisions. Remove the row; add `- NNN <title> — done|cancelled|→ <into>` at the top of Recently closed, keep 10. If this session works on NNN, run `python3 "$P/handoff.py" --done ${CLAUDE_SESSION_ID} <root>`; otherwise delete `handoffs/<project-slug>/task-NNN.md` under `${XDG_STATE_HOME:-~/.local/state}/lean-session/` if present.
 - **idea <text>** — one line under Ideas: `- <category>: <text> (from <task or session>)`.
-- **sweep** — list the Ideas lines and ask one AskUserQuestion round (multiSelect per batch of ≤ 4): promote to task (→ `add`), keep, drop. Apply in one edit.
+- **sweep** — list the Ideas lines and ask one AskUserQuestion round: one single-select question per idea (≤ 4 per call): keep, promote to task (→ `add`), drop. Apply in one edit.
 - **lint** — `python3 "$P/tasks_lint.py" --cwd <root>`; fix every error (errors must be 0 before committing task files). Warnings are advice.
 
 After any edit run lint. Don't commit unless the user asks.

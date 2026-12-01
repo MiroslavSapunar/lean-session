@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import tasks_lint  # noqa: E402
 
+BODY = "".join("\n## %s\n-\n" % s for s in tasks_lint.SECTIONS)
 HEAD = "# t tasks\n| # | Task | P | Status | Next (one line) |\n|---|------|---|--------|-----------------|\n"
 
 
@@ -16,7 +17,7 @@ def ws(t, rows, files, tail="\n## Ideas\n- x: y\n\n## Recently closed\n- 009 old
     (d / "tasks").mkdir()
     (d / "TASKS.md").write_text(HEAD + "".join(r + "\n" for r in rows) + tail)
     for name, hdr in files.items():
-        (d / "tasks" / name).write_text("# x\n" + hdr + "\n\n## Goal\n")
+        (d / "tasks" / name).write_text("# t#%s — x\n" % name.split("_")[-3][-3:] + hdr + "\n" + BODY)
     return d
 
 
@@ -63,6 +64,25 @@ def test_each_error_once():
                        "malformed row", "014_c_orphan.md has no row"]:
             assert sum(needle in e for e in errs) == 1, (needle, errs)
         assert len(errs) == 11, errs
+
+
+def test_task_file_shape():
+    rows = ["| 001 | [A](tasks/001_c_a.md) | P1 | active | ok |", "| 002 | [B](tasks/002_c_b.md) | P2 | ready | — |",
+            "| 003 | [C](tasks/003_c_c.md) | P2 | ready | — |"]
+    with tempfile.TemporaryDirectory() as t:
+        d = ws(t, rows, {"001_c_a.md": "category: c · Depends: 002", "002_c_b.md": "cat: c", "003_c_c.md": "category: c"},
+               tail="\n## Ideas\n- no category here\n")
+        (d / "tasks" / "003_c_c.md").write_text("# t#003 — c\ncategory: c\n\n## Plan\n\n## Goal\n")
+        r = tasks_lint.lint(d)
+        errs = r["errors"]
+        assert not any("001_c_a" in e for e in errs), errs
+        assert sum("002_c_b.md second line" in e for e in errs) == 1, errs
+        assert sum("003_c_c.md missing sections: Context" in e for e in errs) == 1, errs
+        assert len(errs) == 2, errs
+        assert r["warnings"] == ["Ideas line not '<category>: <idea>': no category here"], r
+        (d / "tasks" / "003_c_c.md").write_text("# t#003 — c\ncategory: c\n" + BODY.replace("## Goal", "## Goal2")
+                                                .replace("## Plan", "## Goal\n\n## Plan"))
+        assert any("003_c_c.md sections out of order" in e for e in tasks_lint.lint(d)["errors"])
 
 
 def test_cap_is_warning_and_blocked_counts():

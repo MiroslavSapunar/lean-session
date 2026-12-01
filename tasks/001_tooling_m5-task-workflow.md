@@ -1,6 +1,5 @@
 # lean-session#001 — M5 task workflow
 category: tooling
-Depends: — · Blocks: —
 
 ## Goal
 The plugin carries the whole work-tracking loop so no user-level `save-session` or `tasks` skill is needed: tasks live in each project, a session starts by picking one from a short menu that also resurfaces neglected work, decisions are written into the task when made, and a rolling handoff continues a task across sessions until its goal is reached. Same plugin on every machine; tasks are per project, never synced.
@@ -27,6 +26,8 @@ The plugin carries the whole work-tracking loop so no user-level `save-session` 
 - Migration = once-per-project-per-version setup check; Claude converts, lint verifies; no migration script. (user)
 - Free text that matches a task is linked only explicitly: `/lean-session:goal task NNN` sets the session's task and moves `adhoc.md` → `task-NNN.md`; Claude offers it in one line. Never auto-matched. (user)
 - SessionStart `systemMessage` is displayed to the user (step 0 verified) — menu goes there. (verified)
+- `templates/TASKS.md` + `templates/task.md` are the format; skill and session rules point there; lint errors on open task files off that shape, Ideas format is a warning. (user + Claude)
+- Setup check marker (`setup.json`, slug → version) is written whenever the check runs: a declined migration is re-offered only on the next version. (user)
 
 ## Spec
 
@@ -109,7 +110,7 @@ Runs once per project per plugin version (marker in plugin state). Legacy `tasks
 2. Staleness + session-start menu + goal mapping (+ tests in `test_hooks.py`).
 3. Task-keyed handoffs, clearing, `goal done`.
 4. Stop nudge, `tasks` skill, sweep nudge.
-5. Setup check + version marker; first run on one WSL workspace, then the rest.
+5. ~~Setup check + version marker~~ done; first run on one WSL workspace, then the rest.
 6. Retire old skills, README, bump version. 6b (WSL session): domain rules → modding `CLAUDE.md`s, delete WSL `tasks` skill.
 
 ## Acceptance
@@ -118,7 +119,7 @@ Runs once per project per plugin version (marker in plugin state). Legacy `tasks
 - A WSL workspace migrated with no lost rows; menu works there.
 
 ## State / next step
-Steps 0–4 done: Stop nudge (computed at Stop, shown on next prompt), `tasks` skill, `goal task NNN`, sweep in review line, once-per-project no-TASKS hint. Next: live check of the `tasks` skill in task-menu-demo, then step 5 (setup check + version marker).
+Steps 0–4 done; step 5 built: templates + lint shape check, `setup.json` version marker, migration instruction. Next: release (bump + install), then first migration on one WSL workspace.
 
 ## Spin-offs
 - —

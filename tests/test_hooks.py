@@ -245,19 +245,25 @@ def git(d, *args, when=None):
     subprocess.run(["git", "-C", str(d)] + list(args), check=True, capture_output=True, env=env)
 
 
+def task_file(n, name):
+    """A task file in templates/task.md shape; State / next step = 'state of NNN'."""
+    body = "".join("\n## %s\n%s\n" % (s, "state of " + n if s == "State / next step" else "-")
+                   for s in ("Goal", "Context", "Decisions", "Plan", "Acceptance", "State / next step", "Spin-offs"))
+    return "# t#%s — %s\ncategory: c\n%s" % (n, name, body)
+
+
 def task_repo(d):
     """005 is P3 and last touched 30 days ago; 004 is blocked; 006 has no file."""
     d = Path(d)
     (d / "tasks").mkdir(parents=True)
     old = time.time() - 30 * 86400
     git(d, "init", "-q")
-    (d / "tasks" / "005_c_old.md").write_text("# old\ncategory: c\n")
+    (d / "tasks" / "005_c_old.md").write_text(task_file("005", "old"))
     (d / "TASKS.md").write_text(TASKS_HEAD + "| 005 | [Old](tasks/005_c_old.md) | P3 | ready | — |\n")
     git(d, "add", "-A")
     git(d, "commit", "-qm", "old", when=old)
     for n, name in (("001", "a"), ("002", "b"), ("003", "c"), ("004", "d")):
-        (d / "tasks" / ("%s_c_%s.md" % (n, name))).write_text(
-            "# %s\ncategory: c\n\n## State / next step\nstate of %s\n\n## Spin-offs\n" % (name, n))
+        (d / "tasks" / ("%s_c_%s.md" % (n, name))).write_text(task_file(n, name))
     (d / "TASKS.md").write_text(TASKS_HEAD + "".join([
         "| 001 | [A](tasks/001_c_a.md) | P1 | ready | first |\n",
         "| 002 | [B](tasks/002_c_b.md) | P1 | active | second |\n",
@@ -471,6 +477,40 @@ def test_no_tasks_hint_once_and_sweep_in_review_line():
         assert "no TASKS.md" not in r.stdout
         d = task_repo(Path(w) / "p")
         assert "context-review + /lean-session:tasks sweep" in start(st, "k6", d)["systemMessage"]
+
+
+def test_setup_check_once_per_version():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        legacy = Path(w) / "legacy"
+        (legacy / "tasks").mkdir(parents=True)
+        (legacy / "tasks" / "INDEX.md").write_text("# old index\n")
+        out = start(st, "m1", legacy)
+        assert "legacy tasks/INDEX.md here" in out["systemMessage"]
+        assert "convert to that shape" in out["hookSpecificOutput"]["additionalContext"]
+        assert "legacy" not in run("session_start.py", {"session_id": "m2", "cwd": str(legacy),
+                                                        "source": "startup"}, st).stdout  # once per version
+        marker = Path(st) / "lean-session" / "setup.json"
+        m = json.loads(marker.read_text())
+        m = {k: "0.0.1" for k in m}  # older plugin version → check runs again
+        marker.write_text(json.dumps(m))
+        assert "legacy tasks/INDEX.md" in start(st, "m3", legacy)["systemMessage"]
+        d = task_repo(Path(w) / "p")
+        t = d / "TASKS.md"
+        t.write_text(t.read_text().replace("| P3 |", "| P9 |"))
+        assert "tasks lint: 1 errors, 1 warnings" in start(st, "m4", d)["systemMessage"]
+        assert "tasks lint" not in start(st, "m5", d).get("systemMessage", "")
+
+
+def test_setup_check_carries_old_hint_marker():
+    with tempfile.TemporaryDirectory() as st, tempfile.TemporaryDirectory() as w:
+        sys.path.insert(0, str(SCRIPTS))
+        import common
+        old = Path(st) / "lean-session" / "tasks_hint.json"
+        old.parent.mkdir(parents=True)
+        old.write_text(json.dumps({common.project_slug(w): 1}))
+        r = run("session_start.py", {"session_id": "m6", "cwd": w, "source": "startup"}, st)
+        assert "no TASKS.md" not in r.stdout and not old.exists()
+        assert common.project_slug(w) in json.loads((old.parent / "setup.json").read_text())
 
 
 def test_menu_json_cli():
