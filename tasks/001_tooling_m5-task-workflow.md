@@ -13,14 +13,18 @@ The plugin carries the whole work-tracking loop so no user-level `save-session` 
 - Tasks live in the project (`TASKS.md` at the project root), not in plugin state — versioned with the work, git gives staleness, Codex reads by path. Non-git folders work with mtime fallback. (user + Claude)
 - Hybrid storage: `TASKS.md` is the list only (one row per task, ideas, recently closed); every detail lives in `tasks/NNN_category_slug.md`. A task row without a file is allowed until it has detail. (user)
 - No manual ordering: priority `P1`–`P3` + staleness from git. (user)
-- WIP cap 5 open tasks. (user)
+- WIP cap 5 open tasks is a recommendation, not enforced: over the cap → one warning line; legacy projects over it are fine. Cap counts blocked/waiting. (user)
 - Menu both ways: SessionStart list (zero tokens) and `/lean-session:tasks` picker (AskUserQuestion). (user)
 - Existing `tasks/INDEX.md` workspaces migrate once; the plugin reads only the new format. (user)
 - Handoff ≠ task selection: the handoff continues one goal across sessions; it is keyed to its task and cleared when the goal is reached. (user)
 - "Goal reached" is explicit (task closed or `/lean-session:goal done`), never inferred by Haiku — a wrong guess deletes a live handoff or keeps a dead one. (Claude)
 - Task State / next step = curated, in git, persists. Handoff = mechanical, machine-local, ephemeral. No content copied between them. (Claude)
 - Plugin owns mechanics (format, menu, cap, nudges, lint); project `CLAUDE.md` owns domain rules (categories, Codex run naming, cross-workspace contracts). (Claude)
-- Unreviewed (Claude) — confirm at Gate A: cap counts all open incl. blocked/waiting · neglected slot only if ≥ 14d · one ad-hoc handoff per project · `latest.md`/per-sid copies dropped · migrated tasks start P2 · non-git staleness = file mtime · WSL domain rules move to modding `CLAUDE.md`s.
+- Neglected = untouched ≥ 5d (`neglect_after_days`), a suggestion slot, not a rule. (user)
+- Picking a task never edits `TASKS.md`; status → `active` at the first checkpoint. (user)
+- Gate A accepted: one ad-hoc handoff per project · `latest.md`/per-sid copies dropped · migrated tasks start P2 · non-git staleness = file mtime · WSL domain rules move to modding `CLAUDE.md`s (WSL session). (user)
+- Migration = once-per-project-per-version setup check; Claude converts, lint verifies; no migration script. (user)
+- SessionStart `systemMessage` is displayed to the user (step 0 verified) — menu goes there. (verified)
 
 ## Spec
 
@@ -46,7 +50,7 @@ The plugin carries the whole work-tracking loop so no user-level `save-session` 
 
 ### Rules the plugin injects (session-start context, one short block)
 - A spin-off / new sub-goal → one Ideas line. Never a task file. It becomes a task only when picked from the menu or explicitly promoted by the user.
-- Creating a task when 5 are open → ask which open task to demote to an idea or cancel first.
+- Creating a task when 5+ are open → mention the cap once and suggest a demotion; don't block.
 - A decision → the task's Decisions, at the moment it is made. At each checkpoint (commit, gate, end of a plan step) → overwrite State / next step and the row's Next cell.
 - One task = one actionable change; investigate/apply/test are plan steps (WSL skill's "What a task is" carries over verbatim).
 
@@ -65,15 +69,14 @@ c  continue: fix statusline cache colour      (ad-hoc handoff, 2h ago)
 ```
 - `c`: only when an ad-hoc (no task) handoff is fresh.
 - 1–2: open tasks by P, then `active` before `ready`, then most recently touched. `blocked`/`waiting-user` are excluded from slots but count toward the cap.
-- 3: the least recently touched open task not already shown, only if untouched ≥ `neglect_after_days` (option, default 14); otherwise a third priority slot.
+- 3: the least recently touched open task not already shown, only if untouched ≥ `neglect_after_days` (option, default 5); otherwise a third priority slot.
 - `↺` = that task has a fresh handoff.
 - No `TASKS.md` → today's behaviour (first prompt = goal), plus one line: "no TASKS.md — /lean-session:tasks to start one".
 - Over the cap → one warning line under the menu.
-- Must verify first: SessionStart `systemMessage` is displayed to the user. If not, fall back to context-only + Claude printing the menu on the first turn.
 
 ### Goal mapping (`prompt_submit.py`)
-- First prompt exactly `1`–`3` → `sess.task = NNN`, goal = `"<ref>#NNN — <title>"`, set row status `active` (Claude does the edit, instructed via context), load the task file's State and the task's handoff if any.
-- `c` → load the ad-hoc handoff, goal = its goal (replaces today's `pending_goal`).
+- First prompt exactly `1`–`3` → `sess.task = NNN`, goal = `"<ref>#NNN — <title>"`, load the task file's State and the task's handoff if any. No `TASKS.md` edit.
+- `c` → load the ad-hoc handoff, goal = its goal (replaces today's `pending_goal` and the "confirm or set a new goal" startup text).
 - Free text → new goal as today; context tells Claude to check whether it matches an open task or idea and say so in one line.
 - Drift check compares against the task title + Next when `sess.task` is set.
 
@@ -84,28 +87,28 @@ c  continue: fix statusline cache colour      (ad-hoc handoff, 2h ago)
 - Expiry `handoff_max_age_days` (7) unchanged.
 
 ### Stop nudge
-Once per session, as `systemMessage`: when `sess.task` is set, the session committed or edited files, and neither the task's row nor its file changed since the session started → "task 014 state not updated this session".
+Once per session, as `systemMessage`: when `sess.task` is set, the session committed or edited files, and neither the row's Next cell nor the file's State / next step changed since the session started → "task 014 state not updated this session".
 
 ### `/lean-session:tasks` skill
 No argument → AskUserQuestion picker (same slots as the menu, max 4 options). Subcommands: `add`, `close <NNN> done|cancel|consolidate <into>`, `idea <text>`, `sweep` (walk Ideas: promote / keep / drop, one question round), `lint`. Carries the format and rules above as its single source.
 - `scripts/tasks_lint.py`: row ↔ file consistency, numbering, statuses, Next length, cap. Errors must be 0 before commit.
 - Sweep nudge: piggybacks the `review_every_days` startup line ("review due: context-review + tasks sweep").
 
-### Migration (one-off, `scripts/migrate_tasks.py`)
-`tasks/INDEX.md` → `TASKS.md`: Idea cell → Next, add `P2` (user re-ranks after), `Depends` moves into the task file header if not already there; Ideas and Recently closed copied; `INDEX.md` removed. Task files stay, header gains `P<n>`. Dry-run by default. Run per WSL workspace (mods + M2EX `local_docs`).
+### Migration + setup check (`session_start.py`, no script)
+Runs once per project per plugin version (marker in plugin state). Legacy `tasks/INDEX.md` without `TASKS.md` → one context instruction: Claude converts after user OK (Idea cell → Next, add `P2`, `Depends` into file header, Ideas + Recently closed copied, `INDEX.md` removed, headers gain `P<n>`), then `tasks_lint` must pass and Claude says "re-rank now". Soft checks (rows without P, over cap) → one line, never auto-fixed. No silent edits.
 
 ### Retire
 - This machine: delete `~/.claude/skills/save-session/`. WSL: delete `~/.claude/skills/tasks/` after migration; move its domain rules (categories, Codex run naming, cross-workspace) into the modding repos' `CLAUDE.md`.
 - README: Usage section rewritten around the menu; feature row (g) Task workflow.
 
 ## Plan
-0. Prep: verify SessionStart `systemMessage` display. Gate A on this spec.
+0. ~~Prep: verify SessionStart `systemMessage` display. Gate A on this spec.~~ done
 1. Format + `tasks_lint.py` + tests; this repo's `TASKS.md` is the first fixture.
 2. Staleness + session-start menu + goal mapping (+ tests in `test_hooks.py`).
 3. Task-keyed handoffs, clearing, `goal done`.
 4. Stop nudge, `tasks` skill, sweep nudge.
-5. `migrate_tasks.py` (Codex run 001.1), dry-run on one WSL workspace, then all.
-6. Retire old skills, README, bump version.
+5. Setup check + version marker; first run on one WSL workspace, then the rest.
+6. Retire old skills, README, bump version. 6b (WSL session): domain rules → modding `CLAUDE.md`s, delete WSL `tasks` skill.
 
 ## Acceptance
 - All `tests/test_*.py` pass; lint 0 errors on this repo.
@@ -113,7 +116,7 @@ No argument → AskUserQuestion picker (same slots as the menu, max 4 options). 
 - A WSL workspace migrated with no lost rows; menu works there.
 
 ## State / next step
-Spec written, not reviewed. Next: user reviews this file (Gate A), then step 0 verification.
+Gate A passed, step 0 done. Next: step 1 (format + `tasks_lint.py` + tests).
 
 ## Spin-offs
 - —
