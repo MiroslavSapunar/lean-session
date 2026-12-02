@@ -273,3 +273,33 @@ def excerpt(path: str, max_chars: int = 20000) -> str:
         else:
             break
     return "\n".join(reversed(kept))
+
+
+_CODEX_RUN = re.compile(r"(?:^|[;&|(]\s*)codex\s+exec\b", re.MULTILINE)
+
+
+def last_turn(path):
+    """Shape of the turn since the last typed prompt: output tokens, tool calls, delegations
+    (Agent calls and `codex exec` runs). Usage repeats per content block, so dedupe by message id."""
+    out, tools, delegated, seen = 0, 0, 0, set()
+    for entry in _entries(path):
+        if entry.get("isSidechain", False):
+            continue
+        if _is_real_user(entry) and _clean_harness_text("\n".join(_text_parts(_content(entry)))):
+            out, tools, delegated, seen = 0, 0, 0, set()
+            continue
+        if entry.get("type") != "assistant":
+            continue
+        message = entry.get("message") if isinstance(entry.get("message"), dict) else {}
+        usage = message.get("usage") if isinstance(message.get("usage"), dict) else {}
+        mid = message.get("id")
+        if mid not in seen and isinstance(usage.get("output_tokens"), int):
+            out += usage["output_tokens"]
+            if mid:
+                seen.add(mid)
+        for tool in _tool_uses(entry):
+            tools += 1
+            command = (tool.get("input") or {}).get("command") if isinstance(tool.get("input"), dict) else None
+            if tool.get("name") in ("Agent", "Task") or (isinstance(command, str) and _CODEX_RUN.search(command)):
+                delegated += 1
+    return {"out_tok": out, "tools": tools, "delegated": delegated}

@@ -63,7 +63,7 @@ def write(sid, transcript_path, cwd, last_message=None, sess=None):
     return path
 
 
-def log_turn(sid, cwd, sess):
+def log_turn(sid, cwd, sess, transcript_path=None):
     """Append one row per finished turn to costs.jsonl (input for the M5 evaluation).
     Cost comes from the last status-line snapshot, so turn_usd can lag by a turn;
     per-goal sums stay exact."""
@@ -79,9 +79,12 @@ def log_turn(sid, cwd, sess):
         "goal": sess.get("goal"), "prompt_n": sess.get("prompts"),
         "model": common._dict(st.get("model")).get("id"),
         "effort": common._dict(st.get("effort")).get("level"),
-        "turn_usd": round(total - prev if total >= prev else total, 4),  # total < prev: counter reset "total_usd": round(total, 4),
+        "turn_usd": round(total - prev if total >= prev else total, 4),  # total < prev: counter reset
+        "total_usd": round(total, 4),
         "cache_hit": pc.get("hit_ratio"), "ctx_pct": common._dict(st.get("context_window")).get("used_percentage"),
     }
+    if transcript_path:
+        row.update(transcript.last_turn(transcript_path))
     common.STATE.mkdir(parents=True, exist_ok=True)
     with open(common.STATE / "costs.jsonl", "a") as f:
         f.write(json.dumps(row) + "\n")
@@ -149,7 +152,7 @@ def main():
         sess = common.load_session(sid)
         sess["last_stop"] = time.time()
         sess.pop("override", None)  # a completed turn means the cache is warm again
-        log_turn(sid, data.get("cwd"), sess)
+        log_turn(sid, data.get("cwd"), sess, data.get("transcript_path"))
         if sess.get("task") and not sess.get("nudged") and data.get("cwd"):
             info = transcript.parse(data.get("transcript_path")) if data.get("transcript_path") else {}
             if tasks_menu.needs_nudge(sess, data.get("cwd"), info.get("files_touched")):

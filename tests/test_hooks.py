@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 FIXTURE = ROOT / "tests" / "fixtures" / "basic.jsonl"
+sys.path.insert(0, str(SCRIPTS))
+import transcript  # noqa: E402
 
 
 def run(script, payload, state, extra_env=None):
@@ -169,6 +171,20 @@ def test_stop_logs_turn_cost_delta():
         run("handoff.py", {"session_id": "c1", "cwd": st, "transcript_path": str(FIXTURE)}, st)
         last = json.loads((Path(st) / "lean-session" / "costs.jsonl").read_text().splitlines()[-1])
         assert last["turn_usd"] == 0.1
+
+
+def test_last_turn_shape_counts_since_typed_prompt():
+    with tempfile.TemporaryDirectory() as st:
+        t = Path(st) / "t.jsonl"
+        a = lambda mid, tok, blocks: {"type": "assistant", "message": {"id": mid, "usage": {"output_tokens": tok}, "content": blocks}}
+        bash = lambda c: {"type": "tool_use", "name": "Bash", "input": {"command": c}}
+        lines = [{"type": "user", "message": {"content": "old prompt"}}, a("m0", 99, [bash("ls")]),
+                 {"type": "user", "message": {"content": "new prompt"}},
+                 a("m1", 40, [bash("codex exec 'x'")]), a("m1", 40, [{"type": "tool_use", "name": "Agent", "input": {}}]),
+                 {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "x", "content": "ok"}]}},
+                 a("m2", 10, [{"type": "text", "text": "done"}])]
+        t.write_text("\n".join(json.dumps(l) for l in lines))
+        assert transcript.last_turn(str(t)) == {"out_tok": 50, "tools": 2, "delegated": 2}
 
 
 def test_statusline_shows_cached_codex_limits():
