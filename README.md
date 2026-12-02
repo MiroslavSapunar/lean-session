@@ -19,7 +19,7 @@ claude plugin marketplace add MiroslavSapunar/lean-session
 claude plugin install lean-session@lean-session --scope user
 ```
 Then in a session: `/lean-session:setup` (installs the status line; once per machine).
-Update later: `claude plugin marketplace update lean-session`.
+Update later: `claude plugin marketplace update lean-session && claude plugin update lean-session@lean-session`, then restart.
 
 ## Usage
 
